@@ -76,10 +76,19 @@ const btnClearChat = document.getElementById('btn-clear-chat');
 // ── Init ───────────────────────────────────────────────────────────────────
 function initApp() {
     (async () => {
-        await loadCases();
-        renderCasesList();
-        checkOllama();
-        setupListeners();
+        try {
+            setupListeners();
+        } catch (e) {
+            console.error('[App] Error attaching event listeners:', e);
+        }
+
+        try {
+            await loadCases();
+            renderCasesList();
+            checkOllama();
+        } catch (e) {
+            console.error('[App] Error loading cases:', e);
+        }
     })();
 }
 
@@ -92,30 +101,34 @@ if (document.readyState === 'loading') {
 // ── Event Listeners ────────────────────────────────────────────────────────
 function setupListeners() {
     // Chat
-    btnSend.addEventListener('click', handleSend);
-    chatInput.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
-    });
-    chatInput.addEventListener('input', autoResizeTextarea);
+    if (btnSend) btnSend.addEventListener('click', handleSend);
+    if (chatInput) {
+        chatInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
+        });
+        chatInput.addEventListener('input', autoResizeTextarea);
+    }
 
     // Upload
-    btnUpload.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', () => {
-        if (fileInput.files[0]) handleFileUpload(fileInput.files[0]);
-        fileInput.value = '';
-    });
+    if (btnUpload) btnUpload.addEventListener('click', () => fileInput?.click());
+    if (fileInput) {
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files[0]) handleFileUpload(fileInput.files[0]);
+            fileInput.value = '';
+        });
+    }
 
     // Timeline
-    btnViewTL.addEventListener('click', () => loadTimeline(activeCaseId));
-    btnCloseTL.addEventListener('click', () => timelinePanel.classList.remove('open'));
+    if (btnViewTL) btnViewTL.addEventListener('click', () => loadTimeline(activeCaseId));
+    if (btnCloseTL) btnCloseTL.addEventListener('click', () => timelinePanel?.classList.remove('open'));
 
     // Documents
     if (btnViewDocs) btnViewDocs.addEventListener('click', () => openDocumentsPanel(activeCaseId));
-    if (btnCloseDocs) btnCloseDocs.addEventListener('click', () => documentsPanel.classList.remove('open'));
+    if (btnCloseDocs) btnCloseDocs.addEventListener('click', () => documentsPanel?.classList.remove('open'));
 
     // Delete case
     if (btnDeleteCase) btnDeleteCase.addEventListener('click', openDeleteCaseModal);
-    if (btnDeleteModalCancel) btnDeleteModalCancel.addEventListener('click', () => deleteModalOverlay.classList.remove('open'));
+    if (btnDeleteModalCancel) btnDeleteModalCancel.addEventListener('click', () => deleteModalOverlay?.classList.remove('open'));
     if (btnDeleteModalConfirm) btnDeleteModalConfirm.addEventListener('click', confirmDeleteCase);
     if (deleteModalOverlay) {
         deleteModalOverlay.addEventListener('click', e => {
@@ -145,32 +158,34 @@ function setupListeners() {
     }
 
     // Status dropdown toggle
-    btnStatusMenu.addEventListener('click', (e) => {
-        e.stopPropagation();
-        statusDropdown.classList.toggle('hidden');
-    });
+    if (btnStatusMenu) {
+        btnStatusMenu.addEventListener('click', (e) => {
+            e.stopPropagation();
+            statusDropdown?.classList.toggle('hidden');
+        });
+    }
 
     // Status options
     document.querySelectorAll('.status-option').forEach(opt => {
         opt.addEventListener('click', () => {
             const newStatus = opt.dataset.status;
-            statusDropdown.classList.add('hidden');
+            statusDropdown?.classList.add('hidden');
             if (activeCaseId) updateCaseStatus(activeCaseId, newStatus);
         });
     });
 
     // Close dropdown when clicking outside
-    document.addEventListener('click', () => statusDropdown.classList.add('hidden'));
+    document.addEventListener('click', () => statusDropdown?.classList.add('hidden'));
 
     // Clear chat
-    btnClearChat.addEventListener('click', clearChat);
+    if (btnClearChat) btnClearChat.addEventListener('click', clearChat);
 
     // Modals
-    btnNewCase.addEventListener('click', openModal);
-    btnModalCancel.addEventListener('click', closeModal);
-    btnModalCreate.addEventListener('click', createCaseFromModal);
-    modalOverlay.addEventListener('click', e => { if (e.target === modalOverlay) closeModal(); });
-    modalInput.addEventListener('keydown', e => { if (e.key === 'Enter') createCaseFromModal(); });
+    if (btnNewCase) btnNewCase.addEventListener('click', openModal);
+    if (btnModalCancel) btnModalCancel.addEventListener('click', closeModal);
+    if (btnModalCreate) btnModalCreate.addEventListener('click', createCaseFromModal);
+    if (modalOverlay) modalOverlay.addEventListener('click', e => { if (e.target === modalOverlay) closeModal(); });
+    if (modalInput) modalInput.addEventListener('keydown', e => { if (e.key === 'Enter') createCaseFromModal(); });
 
     // Suggestion chips
     document.querySelectorAll('.chip').forEach(chip => {
@@ -181,18 +196,23 @@ function setupListeners() {
     });
 
     // Drag-and-drop
-    document.getElementById('chat-area').addEventListener('dragover', e => e.preventDefault());
-    document.getElementById('chat-area').addEventListener('drop', e => {
-        e.preventDefault();
-        const file = e.dataTransfer.files[0];
-        if (file) handleFileUpload(file);
-    });
+    const chatArea = document.getElementById('chat-area');
+    if (chatArea) {
+        chatArea.addEventListener('dragover', e => e.preventDefault());
+        chatArea.addEventListener('drop', e => {
+            e.preventDefault();
+            const file = e.dataTransfer.files[0];
+            if (file) handleFileUpload(file);
+        });
+    }
 
     // Sidebar search
-    sidebarSearch.addEventListener('input', () => {
-        searchQuery = sidebarSearch.value.trim().toLowerCase();
-        renderCasesList();
-    });
+    if (sidebarSearch) {
+        sidebarSearch.addEventListener('input', () => {
+            searchQuery = sidebarSearch.value.trim().toLowerCase();
+            renderCasesList();
+        });
+    }
 
     // Status filter tabs (+ Trash)
     document.querySelectorAll('.status-tab').forEach(tab => {

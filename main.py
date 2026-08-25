@@ -229,6 +229,25 @@ def serve_index():
 
 
 # ── SETUP / CONFIGURATION ──────────────────────────────────────────────────────
+@app.get("/api/setup/storage-location")
+def get_storage_location():
+    """Get storage location and first-run completion status."""
+    try:
+        from storage_manager import load_storage_config, get_current_storage_dir
+        config = load_storage_config()
+        storage_dir = get_current_storage_dir()
+        return {
+            "first_run_complete": config.get("first_run_complete", True),
+            "storage_dir": str(storage_dir),
+            "custom_location": config.get("custom_location", False)
+        }
+    except Exception as e:
+        return {
+            "first_run_complete": True,
+            "error": str(e)
+        }
+
+
 @app.get("/api/setup/status")
 def setup_status():
     """Check if initial setup is complete (API key configured)."""
