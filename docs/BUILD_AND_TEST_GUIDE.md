@@ -38,7 +38,7 @@ pip install -r requirements.txt
 pip install PyInstaller==6.1.0
 
 # Verify key packages
-pip list | Select-String "PyInstaller|paddleocr|fastapi|uvicorn|keyring"
+pip list | Select-String "PyInstaller|paddleocr|fastapi|uvicorn|keyring|httpx"
 
 # Deactivate for clean build
 deactivate
@@ -47,28 +47,31 @@ deactivate
 ### Step 3: Run Build Script
 
 ```powershell
-# Run from repository root
+# Option A: Run automated build batch script
 .\build_windows_package.bat
+
+# Option B: Run PyInstaller directly with kanoonvault.spec
+python -m PyInstaller kanoonvault.spec --distpath=dist --workpath=build --noconfirm
 ```
 
 **Expected Output:**
 ```
-[1/5] Checking Python 3.10...     [OK] Python 3.10.20 found
+[1/5] Checking Python 3.10...     [OK] Python 3.10.x found
 [2/5] Installing PyInstaller...   [OK] PyInstaller installed
 [3/5] Building with PyInstaller...
       Analyzing launcher.py...
-      [OK] Build completed: dist\KanoonVault\
+      [OK] Build completed: dist\KanoonVault\KanoonVault.exe
 [4/5] Creating Inno Setup installer...
       [OK] Building KanoonVault-Setup.exe...
 [5/5] Build Complete!
-      📦 Installer: installer-output\KanoonVault-Setup.exe
-      📊 Size: ~500-700 MB (includes all dependencies)
+      📦 Executable: dist\KanoonVault\KanoonVault.exe (~74.6 MB)
+      � Installer: installer-output\KanoonVault-Setup.exe
 ```
 
 **Build Artifacts Created:**
-- `dist/KanoonVault/` - Bundled application directory
-- `build/` - PyInstaller build artifacts
-- `installer-output/KanoonVault-Setup.exe` - Final Windows installer (~500-700 MB)
+- `dist/KanoonVault/` — Bundled application directory containing `KanoonVault.exe` (74.6 MB)
+- `build/` — Temporary PyInstaller build artifacts
+- `installer-output/KanoonVault-Setup.exe` — Optional single-click Inno Setup Windows installer
 
 ---
 

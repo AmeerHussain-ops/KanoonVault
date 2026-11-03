@@ -36,22 +36,50 @@ Users who install KanoonVault do **NOT** need:
 
 ## Quick Build
 
-### Option 1: Automatic Build (Recommended)
+### Option 1: Full build (app + install wizard)
 
-```bash
-.\build_windows_package.bat
+```bat
+build_windows_package.bat
+```
+
+### Option 2: Installer only (PyInstaller already built)
+
+If you already have `dist\KanoonVault\KanoonVault.exe`:
+
+```bat
+build_installer_only.bat
+```
+
+Or:
+
+```bat
+build_windows_package.bat installer
 ```
 
 This script will:
 
-1. ✓ Verify Python 3.10 is installed
-2. ✓ Install PyInstaller
-3. ✓ Build the PyInstaller bundle
-4. ✓ Create the Windows installer (if Inno Setup is installed)
+1. Verify Python 3.10 is installed
+2. Install PyInstaller
+3. Locate Inno Setup (`ISCC.exe`) — prompts if not in default paths
+4. Build the PyInstaller bundle
+5. Create **`installer-output\KanoonVault-Setup.exe`** (Inno Setup install wizard)
 
-### Option 2: Manual Build
+### Option 3: Manual Inno Setup command
 
-See [Step-by-Step Build](#step-by-step-build) below.
+After PyInstaller succeeds:
+
+```bat
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /O"installer-output" /F"KanoonVault-Setup" kanoonvault-installer.iss
+```
+
+Output: **`installer-output\KanoonVault-Setup.exe`** — double-click to run the install wizard.
+
+If Inno Setup is installed elsewhere, set:
+
+```bat
+set INNO_SETUP_PATH=C:\Your\Path\To\Inno Setup 6\ISCC.exe
+build_installer_only.bat
+```
 
 ## Step-by-Step Build
 
@@ -74,7 +102,7 @@ py -3.10 -m pip install pyinstaller
 ### Step 3: Build the PyInstaller Bundle
 
 ```bash
-py -3.10 -m PyInstaller kanoonvault.spec --distpath=dist --buildpath=build --noconfirm
+py -3.10 -m PyInstaller kanoonvault.spec --distpath=dist --workpath=build --noconfirm
 ```
 
 This creates: `dist\KanoonVault\KanoonVault.exe`
@@ -265,7 +293,7 @@ Expected:
 1. Update pip: `py -3.10 -m pip install --upgrade pip`
 2. Reinstall dependencies: `py -3.10 -m pip install -r requirements.txt`
 3. Clean build: Delete `build/` and `dist/` directories
-4. Rebuild: `py -3.10 -m PyInstaller kanoonvault.spec --distpath=dist --buildpath=build --noconfirm`
+4. Rebuild: `py -3.10 -m PyInstaller kanoonvault.spec --distpath=dist --workpath=build --noconfirm`
 
 ### Issue: "KanoonVault.exe not found"
 

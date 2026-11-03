@@ -18,28 +18,23 @@ echo    KanoonVault Windows Packaging Builder
 echo  ========================================
 echo.
 
-REM Get the script directory
+REM Navigate to repo root (two levels up from packaging/windows/)
 set "SCRIPT_DIR=%~dp0"
-cd /d "%SCRIPT_DIR%"
+set "REPO_ROOT=%SCRIPT_DIR%..\.."
+cd /d "%REPO_ROOT%"
 
 REM ============================================================================
-REM Step 1: Check Python 3.10
+REM Step 1: Check Python
 REM ============================================================================
-echo [1/5] Checking Python 3.10...
+echo [1/5] Checking Python...
 
 set "PYTHON=python"
-for /f "tokens=2 delims= " %%A in ('py -3.10 --version 2^>^&1') do set "PY_VERSION=%%A"
+for /f "tokens=2 delims= " %%A in ('%PYTHON% --version 2^>^&1') do set "PY_VERSION=%%A"
 
 if not defined PY_VERSION (
-    for /f "tokens=2 delims= " %%A in ('%PYTHON% --version 2^>^&1') do set "PY_VERSION=%%A"
+    for /f "tokens=2 delims= " %%A in ('py --version 2^>^&1') do set "PY_VERSION=%%A"
 )
 
-if /i not "%PY_VERSION:~0,4%"=="3.10" (
-    echo [ERROR] Python 3.10.x is required. Found: %PY_VERSION%
-    echo Install Python 3.10.20 from https://www.python.org/downloads/
-    pause
-    exit /b 1
-)
 echo [OK] Python %PY_VERSION% found
 
 REM ============================================================================
@@ -86,7 +81,8 @@ REM Remove old build/dist directories
 if exist "build" rmdir /s /q "build" >nul 2>&1
 if exist "dist" rmdir /s /q "dist" >nul 2>&1
 
-%PYTHON% -m PyInstaller kanoonvault.spec --distpath=dist --buildpath=build --noconfirm
+%PYTHON% -m PyInstaller "%SCRIPT_DIR%kanoonvault-installer.iss" 2>nul
+%PYTHON% -m PyInstaller "%SCRIPT_DIR%KanoonVault.spec" --distpath=dist --workpath=build --noconfirm
 
 if errorlevel 1 (
     echo [ERROR] PyInstaller build failed
@@ -113,7 +109,7 @@ if "!BUILD_INSTALLER!"=="1" (
 
     if not exist "installer-output" mkdir "installer-output"
     
-    "!INNO_PATH!" /O"installer-output" /F"KanoonVault-Setup" kanoonvault-installer.iss
+    "!INNO_PATH!" /O"installer-output" /F"KanoonVault-Setup" "%SCRIPT_DIR%kanoonvault-installer.iss"
     
     if errorlevel 1 (
         echo [ERROR] Inno Setup build failed

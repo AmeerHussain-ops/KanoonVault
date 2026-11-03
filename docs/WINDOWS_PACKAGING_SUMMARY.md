@@ -51,7 +51,7 @@ PyInstaller build specification for bundling KanoonVault.
 
 **Build Command**:
 ```bash
-pyinstaller kanoonvault.spec --distpath=dist --buildpath=build --noconfirm
+pyinstaller kanoonvault.spec --distpath=dist --workpath=build --noconfirm
 ```
 
 **Output**: `dist\KanoonVault\KanoonVault.exe` (standalone executable)

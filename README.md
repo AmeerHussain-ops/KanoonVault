@@ -5,7 +5,7 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 # KanoonVault — Legal Memory OS
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 
 **KanoonVault** is a self-hosted legal case workspace. Upload PDFs and images, extract text with **PyMuPDF** and **PaddleOCR**, build an automatic **case timeline**, and chat with AI that answers only from your uploaded documents.
 
@@ -35,16 +35,17 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 - Installed automatically via `requirements.txt` (`PyMuPDF==1.24.14`)
 
 🔍 **Dual OCR pipeline** (images and scanned PDF pages rendered by PyMuPDF):
-  1. **PaddleOCR** (primary, Python 3.10.x) with image preprocessing
-  2. **Tesseract** (local fallback if Paddle yields little text)
-  3. **Gemma 4 Vision** via OpenRouter (`google/gemma-4-31b-it:free`) when `OCR_VISION_API_KEY` is set
-  4. **Consensus merge** — final text favors lines and words both PaddleOCR and Gemma agree on
+  1. **Roboflow GLM-OCR Workflow** (primary vision OCR via serverless workflow endpoint `https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr`)
+  2. **PaddleOCR** (local fallback / structural OCR, Python 3.10.x) with image preprocessing
+  3. **Tesseract** (local fallback if Paddle/Roboflow yields little text)
+  4. **Consensus merge** — final text favors lines and words both Roboflow GLM-OCR and local OCR agree on
 
 - Intelligent text chunking by legal sections (FIR, Court Orders, Affidavits, etc.)
 
-🤖 **AI-Powered Chat**
+🤖 **AI-Powered Chat & Resilient Model Fallback**
 - Case-specific chat grounded in uploaded documents (no external knowledge)
-- Chat uses **OpenRouter** with `z-ai/glm-5.2:free` (separate from the OCR vision model)
+- Primary model: **OpenRouter** `nvidia/nemotron-3-ultra-550b-a55b:free`
+- **Automatic Fallback**: Automatically switches to `google/gemma-4-26b-a4b-it:free` on HTTP 429 rate limits or 503 service errors
 - Full-text search (FTS5) + vector similarity search (ChromaDB embeddings)
 - Per-case isolated chat histories
 - Automatic source attribution with document links
@@ -52,147 +53,107 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 📅 **Case Timeline**
 - Built automatically on **document upload** and when you **open the Timeline panel** (auto-sync if OCR exists but events are missing)
 - **Regex extraction** first — supports `DD.MM.YYYY`, `DD/MM/YYYY`, month names, ordinals (e.g. “20th day of March, 2023”), and noisy OCR
-- **Gemma 4** via OpenRouter (`TIMELINE_MODEL`) when regex finds few events (optional; works offline with regex + heuristics)
+- **GLM-5.2 / Gemma 4** via OpenRouter (`TIMELINE_MODEL`) when regex finds few events
 - Events linked to source filename; undated events show as “Date unknown”
 - Keywords: FIR, hearings, petitions, circuit bench, notifications, court orders, and more
 
-💾 **Case Management**
+💾 **Storage Location Manager & Case Control**
+- Customizable storage directory (defaults to `%APPDATA%\KanoonVault` or custom folder)
 - Create and organize multiple legal cases
 - Case status tracking (active, closed, reopened)
 - Soft delete + trash recovery with configurable retention
 - Audit logging for all actions
 
-🔒 **Privacy & Data Control**
+🔒 **Privacy & Data Security**
+- **Windows DPAPI Credential Store**: API keys stored securely via system keyring with `.env` fallback
 - Local SQLite database (no external data storage)
 - Self-hosted deployment fully under your control
 - Document file storage in local `uploads/` directory
 
+📦 **Standalone Packaging**
+- Single `.exe` standalone application via PyInstaller (`dist/KanoonVault/KanoonVault.exe`)
+- Windows Installer build script via Inno Setup (`packaging/windows/build_windows_package.bat`)
+
 ## System Requirements
 
 ### Minimum
-- **Python 3.10.x** (3.10.20 recommended — required for PaddleOCR; without it, only Tesseract + optional Gemma vision OCR apply)
 - **Windows 10+, Linux, or macOS**
 - **2GB RAM** (more recommended for embeddings)
 - **500MB disk space** (grows with uploads)
-
-### Optional Tesseract Setup (Windows)
-If not using Python 3.10/3.11:
-1. Download and install [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki)
-2. Add installation directory to PATH (e.g., `C:\Program Files\Tesseract-OCR`)
-3. Restart your terminal/IDE
+- No local Python required when using the standalone `.exe` package!
 
 ## Installation & Setup
 
-### Quick Start
+### Quick Start (Standalone Executable)
+
+1. Download or locate `KanoonVault.exe` from `dist/KanoonVault/`
+2. Run `KanoonVault.exe`
+3. Configure API keys on first run via the web setup interface (`/static/setup.html`)
+
+### Developer Setup
 
 1. **Clone or download the project**
    ```bash
    cd KanoonVault
    ```
 
-2. **Ensure Python 3.10.x is installed** (3.10.20 recommended)
-   - Check: `py -3.10 --version`
+2. **Ensure Python 3.10+ is installed**
+   - Check: `python --version`
    - Download from [python.org](https://www.python.org/downloads/)
 
 3. **Configure API keys** (copy `.env.example` → `.env`)
    ```bash
    copy .env.example .env
    ```
-   Set your OpenRouter key for chat, vision OCR, and timeline. See [Configuration](#configuration).
+   Set your OpenRouter and Roboflow keys for chat, vision OCR, and timeline. See [Configuration](#configuration).
 
 4. **Run the startup script**
    ```bash
    .\start.bat
    ```
    This will:
-   - Verify Python 3.10.x is available
    - Install dependencies (first run only)
-   - Verify **PyMuPDF** and **PaddleOCR** imports
    - Start the FastAPI server at `http://localhost:8000`
 
 5. **Open the app**
    - Browser: [http://localhost:8000](http://localhost:8000)
    - Upload a legal document to get started
 
-### Manual Installation
-
-```bash
-# Use Python 3.10 for PaddleOCR
-py -3.10 -m pip install -r requirements.txt
-
-# Start the server
-py -3.10 -m uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-## Project Structure
-
-```
-KanoonVault/
-├── main.py                      # FastAPI backend (uploads, chat, cases, documents)
-├── database.py                  # SQLite ORM and FTS5 search
-├── models.py                    # Pydantic data models
-├── config.py                    # Settings (loads from `.env`)
-├── .env.example                 # Template for API keys and models
-├── requirements.txt             # Python dependencies
-├── start.bat                    # Windows startup script
-│
-├── services/
-│   ├── ocr_service.py          # Dual OCR: PaddleOCR + Gemma 4 consensus merge
-│   ├── llm_service.py          # OpenRouter streaming + source attribution
-│   ├── case_service.py         # Upload pipeline + timeline sync
-│   ├── timeline_service.py     # Regex + LLM date/event extraction
-│   └── vector_memory_service.py # FTS5 + ChromaDB hybrid search
-│
-├── frontend/
-│   ├── index.html              # Web UI
-│   ├── app.js                  # Reactive case/chat logic
-│   └── style.css               # Styling (dark legal theme)
-│
-├── uploads/                    # Stored document files
-├── chroma_db/                  # ChromaDB vector database
-├── kanoonvault.db              # SQLite database
-├── scripts/
-│   └── test_dual_ocr.py        # Test PaddleOCR + Gemma on a sample image
-└── README.md                   # This file
-```
-
 ## Configuration
 
-All secrets and model names live in a local **`.env`** file (never commit it). `config.py` loads `.env` on startup.
-
-Copy the template and fill in your keys:
-
-```bash
-copy .env.example .env
-```
+All secrets and model names live in Windows DPAPI / keyring or local **`.env`** file.
 
 ### Environment variables
 
-| Variable | Purpose | Default model |
-|----------|---------|----------------|
+| Variable | Purpose | Default / Endpoint |
+|----------|---------|--------------------|
 | `OPENROUTER_API_KEY` | Case chat (Q&A) | — |
-| `OPENROUTER_MODEL` | Chat model | `z-ai/glm-5.2:free` |
-| `OCR_VISION_API_KEY` | Vision OCR (dual OCR with Paddle) | — |
-| `OCR_VISION_MODEL` | Vision OCR model | `google/gemma-4-31b-it:free` |
+| `OPENROUTER_MODEL` | Primary chat model | `nvidia/nemotron-3-ultra-550b-a55b:free` |
+| `OPENROUTER_FALLBACK_MODEL` | Automatic fallback model | `google/gemma-4-26b-a4b-it:free` |
+| `ROBOFLOW_API_KEY` | Roboflow GLM-OCR workflow | — |
+| `OCR_VISION_MODEL` | Vision OCR model | `GLM-OCR` |
+| `OCR_VISION_URL` | Vision OCR endpoint | `https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr` |
 | `TIMELINE_API_KEY` | Timeline date/event extraction | — |
-| `TIMELINE_MODEL` | Timeline model | `google/gemma-4-31b-it:free` |
+| `TIMELINE_MODEL` | Timeline model | `GLM-OCR` |
 | `MAX_CONTEXT_CHARS` | Max OCR text sent to chat LLM | `6000` |
 | `PORT` | Server port | `8000` |
 
-Example `.env` (use your own key; do not commit):
+Example `.env`:
 
 ```env
-# Chat — GLM (not used for OCR)
+# Chat — OpenRouter with automatic fallback
 OPENROUTER_API_KEY=sk-or-v1-...
-OPENROUTER_MODEL=z-ai/glm-5.2:free
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_FALLBACK_MODEL=google/gemma-4-26b-a4b-it:free
 
-# Vision OCR — Gemma 4 (dual OCR with PaddleOCR)
-OCR_VISION_API_KEY=sk-or-v1-...
-OCR_VISION_MODEL=google/gemma-4-31b-it:free
+# Roboflow Vision OCR (GLM-OCR Serverless Workflow)
+ROBOFLOW_API_KEY=...
+OCR_VISION_MODEL=GLM-OCR
+OCR_VISION_URL=https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr
 
 # Timeline extraction
 TIMELINE_API_KEY=sk-or-v1-...
-TIMELINE_MODEL=google/gemma-4-31b-it:free
+TIMELINE_MODEL=GLM-OCR
 ```
 
 You can use the same OpenRouter key for all three. Chat and OCR use **different models** on purpose.
@@ -299,7 +260,7 @@ These repositories are strong references for KanoonVault’s legal memory, retri
   - Improves timeline extraction and case metadata detection.
 
 ## Design References
-For a broader architectural view, see `DESIGN_REFERENCES.md`.
+For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_REFERENCES.md).
 
 ## API Endpoints
 
@@ -352,8 +313,8 @@ For a broader architectural view, see `DESIGN_REFERENCES.md`.
 - **Note**: If OpenRouter returns **429**, local PaddleOCR text is still used; Gemma is skipped for that request
 
 ### Chat uses wrong model
-- **Issue**: Chat should use GLM, not Gemma
-- **Solution**: Keep `OPENROUTER_MODEL=z-ai/glm-5.2:free` for chat. Use `OCR_VISION_MODEL=google/gemma-4-31b-it:free` only for vision OCR.
+- **Issue**: Chat should use Nemotron, not Gemma
+- **Solution**: Keep `OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free` for chat. Use `OCR_VISION_MODEL=google/gemma-4-31b-it:free` only for vision OCR.
 
 ### Timeline empty after upload
 - **Issue**: Documents uploaded but Timeline panel shows “No timeline events yet”
@@ -507,4 +468,52 @@ Settings → **Secrets and variables** → **Actions** → **New repository secr
 
 ---
 
-**KanoonVault** · [MIT License](LICENSE) · Python 3.10 · May 2026
+## Project Structure
+
+```
+KanoonVault/
+├── main.py                 # FastAPI entry point
+├── config.py               # Environment & model configuration
+├── database.py             # SQLite + FTS5 data layer
+├── models.py               # Pydantic request/response models
+├── credentials.py          # Windows DPAPI keyring integration
+├── storage_manager.py      # Storage location management
+├── folder_dialog.py        # Native folder selection dialog
+├── launcher.py             # Windows standalone launcher
+├── start.bat               # Quick start script
+├── requirements.txt        # Python dependencies
+├── services/               # Business logic modules
+│   ├── llm_service.py      #   Chat LLM streaming
+│   ├── ocr_service.py      #   Dual OCR pipeline
+│   ├── case_service.py     #   Case processing
+│   ├── timeline_service.py #   Timeline extraction
+│   ├── vector_memory_service.py  # ChromaDB embeddings
+│   └── api_key_service.py  #   API key validation
+├── frontend/               # Static web UI
+│   ├── index.html          #   Main application
+│   ├── app.js              #   Frontend logic
+│   ├── style.css           #   Styles
+│   └── setup.html          #   First-run setup wizard
+├── docs/                   # Documentation
+│   ├── API_KEY_SETUP.md
+│   ├── INSTALL_GUIDE.md
+│   ├── WINDOWS_BUILD_GUIDE.md
+│   └── ...                 #   13 guide documents
+├── scripts/                # Dev/test utilities
+│   ├── ci_smoke.py
+│   ├── create_icon.py
+│   └── test_*.py
+├── packaging/windows/      # Build & installer configs
+│   ├── build_windows_package.bat
+│   ├── kanoonvault-installer.iss
+│   └── KanoonVault.spec
+├── README.md
+├── LICENSE
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+└── SECURITY.md
+```
+
+---
+
+**KanoonVault** · [MIT License](LICENSE) · Python 3.10+ · 2026

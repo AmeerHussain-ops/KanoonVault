@@ -63,7 +63,7 @@ def copy_env_template_if_needed(user_data_dir: Path):
         return  # Don't overwrite existing .env
     
     # Try to find .env.example in the bundled app directory
-    app_dir = Path(sys.argv[0]).parent if hasattr(sys, 'frozen') else Path(__file__).parent
+    app_dir = Path(sys.argv[0]).parent if hasattr(sys, 'frozen') else Path(__file__).parent.parent
     env_example = app_dir / ".env.example"
     
     if env_example.exists():
@@ -76,15 +76,15 @@ def copy_env_template_if_needed(user_data_dir: Path):
 
 # Chat
 OPENROUTER_API_KEY=
-OPENROUTER_MODEL=z-ai/glm-5.2:free
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 
 # Vision OCR
 OCR_VISION_API_KEY=
-OCR_VISION_MODEL=google/gemma-4-31b-it:free
+OCR_VISION_MODEL=GLM-OCR
 
 # Timeline extraction
 TIMELINE_API_KEY=
-TIMELINE_MODEL=google/gemma-4-31b-it:free
+TIMELINE_MODEL=GLM-OCR
 
 MAX_CONTEXT_CHARS=6000
 """
@@ -143,9 +143,9 @@ def override_database_paths():
     import database as db
     db.DB_PATH = user_data_dir / "kanoonvault.db"
     
-    # Override main.py paths
-    import main
-    main.UPLOAD_DIR = user_data_dir / "uploads"
+    # Override upload directory in routes helpers
+    from routes import helpers as route_helpers
+    route_helpers.UPLOAD_DIR = user_data_dir / "uploads"
     
     # Override vector_memory_service paths
     from services import vector_memory_service
