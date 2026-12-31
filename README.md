@@ -7,12 +7,15 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 
-**KanoonVault** is a self-hosted legal case workspace. Upload PDFs and images, extract text with **PyMuPDF** and **PaddleOCR**, build an automatic **case timeline**, and chat with AI that answers only from your uploaded documents.
+**KanoonVault** is a self-hosted legal case workspace. Upload PDFs and images, extract text with **PyMuPDF** and **PaddleOCR**, build an automatic **case timeline**, and chat with an AI model that is told to answer from your uploaded documents. It can still be wrong, so check every answer against the original.
 
-> **Privacy-first:** SQLite + local `uploads/` — no cloud document storage required.
+> **Not legal advice.** KanoonVault helps you find and organise what is in your documents.
+>
+> **Some data leaves your PC.** Files and the database are stored on your PC, but the AI features send text or images to outside services. See [What leaves your PC](#what-leaves-your-pc).
 
 ## Table of contents
 
+- [What leaves your PC](#what-leaves-your-pc)
 - [Features](#features)
 - [System requirements](#system-requirements)
 - [Installation](#installation--setup)
@@ -24,6 +27,21 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 - [Publish on GitHub](#publish-on-github)
 - [License](#license)
 
+## What leaves your PC
+
+| Feature | Where it runs | What is sent |
+|---|---|---|
+| PDF text, PaddleOCR, Tesseract | Your PC | Nothing |
+| Search, database, file storage | Your PC | Nothing |
+| Chat | OpenRouter | Your question and up to 8 passages from your documents |
+| Timeline, if an OpenRouter or timeline key is set and fewer than 3 events are found locally | OpenRouter by default | Up to 8,000 characters of the document |
+| Vision OCR, only if you set both `OCR_VISION_API_KEY` and `OCR_VISION_URL` | The address you set | The full image of each scanned page |
+
+- OpenRouter passes the text to the company that runs the chosen model. Free models may have different data rules, so check them before using client documents.
+- Files and the database on your PC are **not encrypted** by KanoonVault.
+- There is **no login**. The app accepts connections only from this PC, but anyone who can use this PC can open it.
+- To keep all document text on your PC, don't set any API key. Chat won't work without one.
+
 ## Features
 
 ✨ **OCR & Document Processing**
@@ -31,29 +49,33 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 
 📄 **PDF processing (PyMuPDF)** — required for all PDF uploads
 - **Text-layer PDFs**: PyMuPDF (`fitz`) extracts embedded text directly (fast, no OCR)
-- **Scanned PDFs**: PyMuPDF renders each page to an image, then the dual OCR pipeline runs on that page
+- **Scanned PDFs**: PyMuPDF renders each page to an image, then OCR runs on that page. Scans that already have attached text are read too
+- Sideways, upside-down and slightly tilted pages are straightened before reading. See [measured accuracy](docs/OCR_ACCURACY.md)
 - Installed automatically via `requirements.txt` (`PyMuPDF==1.24.14`)
 
-🔍 **Dual OCR pipeline** (images and scanned PDF pages rendered by PyMuPDF):
-  1. **Roboflow GLM-OCR Workflow** (primary vision OCR via serverless workflow endpoint `https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr`)
-  2. **PaddleOCR** (local fallback / structural OCR, Python 3.10.x) with image preprocessing
-  3. **Tesseract** (local fallback if Paddle/Roboflow yields little text)
-  4. **Consensus merge** — final text favors lines and words both Roboflow GLM-OCR and local OCR agree on
+🔍 **OCR** (images and scanned PDF pages):
+  1. **PaddleOCR** on your PC (Python 3.10.x). It reads printed English only, and downloads its models from the internet on first use. A page of Urdu or handwriting is not read, and you are warned
+  2. **Tesseract** on your PC, if PaddleOCR finds little text
+  3. **Vision OCR** (optional, sends the page image out). It is the only engine here that can read Urdu, but it can misread or invent words and dates, so check every page against the original
+  4. If two engines read a page, the full text of one is kept and every difference is shown as a warning. Warnings are saved with the document and shown in Documents, on timeline events and with chat answers that use that page
+  5. If a scan has hidden text attached that differs from the picture, the hidden text is the one used by search, chat and the timeline when it is a full copy of the page. If it is much shorter than the picture's text, both are used. You get a warning either way, and chat is told that neither version is certain
+  6. Documents added before warnings were saved show "Never checked". **Check now** reads the original again and saves the warnings. It doesn't change the saved text or timeline
 
 - Intelligent text chunking by legal sections (FIR, Court Orders, Affidavits, etc.)
 
 🤖 **AI-Powered Chat & Resilient Model Fallback**
-- Case-specific chat grounded in uploaded documents (no external knowledge)
+- Case-specific chat based on passages from your documents
 - Primary model: **OpenRouter** `nvidia/nemotron-3-ultra-550b-a55b:free`
-- **Automatic Fallback**: Automatically switches to `google/gemma-4-26b-a4b-it:free` on HTTP 429 rate limits or 503 service errors
-- Full-text search (FTS5) + vector similarity search (ChromaDB embeddings)
+- **Fallback**: tries `google/gemma-4-26b-a4b-it:free` if the first model gives no answer. One answer never mixes two models
+- Tells you when an answer is incomplete, or when nothing in the case matched your question
+- Keyword search (SQLite FTS5). Search by meaning needs an extra package and is off by default
 - Per-case isolated chat histories
-- Automatic source attribution with document links
+- Links to the documents given to the AI, with page numbers for PDFs and multi-page TIFFs
 
 📅 **Case Timeline**
 - Built automatically on **document upload** and when you **open the Timeline panel** (auto-sync if OCR exists but events are missing)
 - **Regex extraction** first — supports `DD.MM.YYYY`, `DD/MM/YYYY`, month names, ordinals (e.g. “20th day of March, 2023”), and noisy OCR
-- **GLM-5.2 / Gemma 4** via OpenRouter (`TIMELINE_MODEL`) when regex finds few events
+- An **AI model** (`TIMELINE_MODEL`) is asked when fewer than 3 events are found locally. The default model name isn't listed on OpenRouter, so set your own
 - Events linked to source filename; undated events show as “Date unknown”
 - Keywords: FIR, hearings, petitions, circuit bench, notifications, court orders, and more
 
@@ -65,9 +87,8 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
 - Audit logging for all actions
 
 🔒 **Privacy & Data Security**
-- **Windows DPAPI Credential Store**: API keys stored securely via system keyring with `.env` fallback
-- Local SQLite database (no external data storage)
-- Self-hosted deployment fully under your control
+- API keys are kept in the Windows Credential Manager. If it isn't available, they are saved as plain text in `.env`
+- Database stored on your PC, without encryption
 - Document file storage in local `uploads/` directory
 
 📦 **Standalone Packaging**
@@ -105,7 +126,7 @@ https://github.com/user-attachments/assets/ea5d6b9d-c3c5-4a30-8c0a-1325331e1ab4
    ```bash
    copy .env.example .env
    ```
-   Set your OpenRouter and Roboflow keys for chat, vision OCR, and timeline. See [Configuration](#configuration).
+   Set your OpenRouter key for chat and the timeline. Vision OCR is optional. See [Configuration](#configuration).
 
 4. **Run the startup script**
    ```bash
@@ -130,10 +151,10 @@ All secrets and model names live in Windows DPAPI / keyring or local **`.env`** 
 | `OPENROUTER_API_KEY` | Case chat (Q&A) | — |
 | `OPENROUTER_MODEL` | Primary chat model | `nvidia/nemotron-3-ultra-550b-a55b:free` |
 | `OPENROUTER_FALLBACK_MODEL` | Automatic fallback model | `google/gemma-4-26b-a4b-it:free` |
-| `ROBOFLOW_API_KEY` | Roboflow GLM-OCR workflow | — |
-| `OCR_VISION_MODEL` | Vision OCR model | `GLM-OCR` |
-| `OCR_VISION_URL` | Vision OCR endpoint | `https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr` |
-| `TIMELINE_API_KEY` | Timeline date/event extraction | — |
+| `OCR_VISION_API_KEY` | Vision OCR key (optional) | — |
+| `OCR_VISION_URL` | Vision OCR address (optional) | None: vision OCR is off |
+| `OCR_VISION_MODEL` | Vision OCR model, if the address isn't Roboflow | `GLM-OCR` |
+| `TIMELINE_API_KEY` | Timeline date/event extraction | The OpenRouter key, if the timeline also uses OpenRouter |
 | `TIMELINE_MODEL` | Timeline model | `GLM-OCR` |
 | `MAX_CONTEXT_CHARS` | Max OCR text sent to chat LLM | `6000` |
 | `PORT` | Server port | `8000` |
@@ -146,17 +167,16 @@ OPENROUTER_API_KEY=sk-or-v1-...
 OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 OPENROUTER_FALLBACK_MODEL=google/gemma-4-26b-a4b-it:free
 
-# Roboflow Vision OCR (GLM-OCR Serverless Workflow)
-ROBOFLOW_API_KEY=...
-OCR_VISION_MODEL=GLM-OCR
-OCR_VISION_URL=https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr
+# Vision OCR (optional). Sends full page images to this address
+OCR_VISION_API_KEY=
+OCR_VISION_URL=https://serverless.roboflow.com/YOUR-WORKSPACE/workflows/YOUR-WORKFLOW
 
 # Timeline extraction
 TIMELINE_API_KEY=sk-or-v1-...
 TIMELINE_MODEL=GLM-OCR
 ```
 
-You can use the same OpenRouter key for all three. Chat and OCR use **different models** on purpose.
+Each key is used only for its own service. The OpenRouter key is never sent to the vision OCR service.
 
 **Free API keys:** https://openrouter.ai — models above are free-tier eligible.
 
@@ -166,22 +186,22 @@ You can use the same OpenRouter key for all three. Chat and OCR use **different 
 py -3.10 scripts\test_dual_ocr.py path\to\scan.png
 ```
 
-On server startup, logs show the active OCR stack, e.g. `Primary OCR engine: pymupdf+paddleocr+gemma4`.
+On server startup, logs show the active OCR engines, e.g. `Primary OCR engine: pymupdf+paddleocr`. `vision` is added when vision OCR is on.
 
 ## Architecture & How It Works
 
 ### Document Processing Pipeline
 ```
-Upload → Dual OCR/Extract → Text Chunks → FTS5 Index + Embeddings → Storage
+Upload → Read text or OCR → Text Chunks → FTS5 Index → Storage
 ```
 
 1. **OCR Service** extracts text:
    - **All PDFs** opened with **PyMuPDF** (`import fitz`)
    - PDF with selectable text → `page.get_text()` (no OCR)
-   - PDF with scanned/empty pages → PyMuPDF `get_pixmap()` → dual OCR (PaddleOCR + Gemma consensus)
-   - Standalone images → same dual OCR pipeline (no PyMuPDF)
+   - PDF with scanned/empty pages → PyMuPDF `get_pixmap()` → OCR
+   - Standalone images → same OCR (no PyMuPDF)
 2. **Text Chunking** splits content by legal sections
-3. **Embedding Creation** generates vector embeddings (sentence-transformers)
+3. **Embedding Creation** runs only if `sentence-transformers` is installed
 4. **Dual Indexing**:
    - **FTS5** (full-text search) for keyword queries
    - **ChromaDB** (vector search) for semantic similarity
@@ -191,12 +211,11 @@ Upload → Dual OCR/Extract → Text Chunks → FTS5 Index + Embeddings → Stor
 User Question → Retrieve Chunks (FTS + Vector) → LLM Prompt → Stream Response
 ```
 
-1. Sanitizes user input (prevents FTS5 syntax errors)
-2. Searches both FTS and vector databases
-3. Merges results with deduplication
-4. Formats context for LLM with source attribution
-5. Streams response tokens (Server-Sent Events)
-6. Appends source links and document references
+1. Drops common words and finds passages with any of the rest, best match first
+2. If nothing matches, uses the case's newest text and tells you so
+3. Sends the passages and the question to OpenRouter
+4. Streams the answer as JSON events (listed in `routes/chat.py`)
+5. Lists the documents that were given to the AI
 
 ### Timeline Pipeline
 ```
@@ -206,7 +225,7 @@ Open Timeline panel → GET /timeline/{case_id} → auto-sync if empty but OCR e
 
 1. **On upload** — `process_upload()` runs timeline extraction and stores events per document
 2. **On open** — if a case has stored OCR but no timeline rows, the server rebuilds from all documents automatically (no manual action)
-3. **Extraction order** — regex dates + legal keywords → optional Gemma 4 LLM → heuristic keyword fallback → minimum one “document processed” event if text is substantial
+3. **Extraction order** — regex dates + legal keywords → optional AI model → heuristic keyword fallback → minimum one “document processed” event if text is substantial
 
 ### Case Isolation
 - Each case has its own document collection
@@ -250,9 +269,6 @@ These repositories are strong references for KanoonVault’s legal memory, retri
   - Python package: `PyMuPDF` (import as `fitz`).
 - PaddleOCR — https://github.com/PaddlePaddle/PaddleOCR
   - Primary local OCR engine (Python 3.10.x). Used after PyMuPDF renders scanned PDF pages, and for images.
-- Gemma 4 Vision (`google/gemma-4-31b-it:free` via OpenRouter)
-  - Secondary vision OCR; merged with Paddle output for higher accuracy on hard scans.
-  - Configured via `OCR_VISION_*` in `.env` (not the chat model).
 - Paddle2ONNX — https://github.com/PaddlePaddle/Paddle2ONNX
   - Converts OCR models for production speed and faster inference.
 - PaddleOCR-json — https://github.com/hiroi-sora/PaddleOCR-json
@@ -275,10 +291,10 @@ For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_
 - `POST /upload?case_id={id}` — Upload document to case
 - `GET /documents/{doc_id}/preview` — Preview document text
 - `GET /documents/{doc_id}/open` — Download/view full document
+- `POST /documents/{doc_id}/check?case_id={id}` — Read the original again and save its warnings
 
 ### Chat & Search
 - `POST /chat/query` — Stream LLM response (Server-Sent Events)
-- `POST /ocr/process` — Extract text from file (standalone)
 
 ### Timeline
 - `GET /timeline/{case_id}` — List timeline events (auto-builds from stored OCR if the timeline is empty)
@@ -297,7 +313,7 @@ For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_
 - **Solutions**:
   1. Ensure PyMuPDF is installed: `py -3.10 -m pip install PyMuPDF==1.24.14`
   2. Re-run `start.bat` or `pip install -r requirements.txt`
-  3. For scanned PDFs, also need PaddleOCR (Python 3.10) and optionally `OCR_VISION_API_KEY` for Gemma
+  3. For scanned PDFs, also need PaddleOCR (Python 3.10) and optionally vision OCR
 
 ### "Image OCR not available"
 - **Issue**: Images not being OCR'd
@@ -306,15 +322,17 @@ For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_
   2. Install Tesseract: [UB-Mannheim/tesseract](https://github.com/UB-Mannheim/tesseract/wiki)
   3. Ensure `pytesseract` is installed: `pip install pytesseract`
 
-### Dual OCR / Gemma 4 not running
-- **Issue**: Only PaddleOCR runs; no consensus merge
-- **Solution**: Set `OCR_VISION_API_KEY` in `.env` (same OpenRouter key is fine). Restart the server.
-- **Check**: Startup log should show `pymupdf+paddleocr+gemma4` (or similar). Run `py -3.10 scripts\test_dual_ocr.py your-image.png`
-- **Note**: If OpenRouter returns **429**, local PaddleOCR text is still used; Gemma is skipped for that request
+### Vision OCR not running
+- **Solution**: Set both `OCR_VISION_API_KEY` and `OCR_VISION_URL` in `.env`, then restart. This sends the full image of each scanned page to that address.
+- **Check**: the startup log should include `vision`. Test with `py -3.10 scripts\test_dual_ocr.py your-image.png`
+- **Note**: if the service fails, the text read on your PC is kept and you see a warning
+
+### The app doesn't open from another device
+- This is on purpose. There is no login, so the app accepts connections only from this PC.
 
 ### Chat uses wrong model
 - **Issue**: Chat should use Nemotron, not Gemma
-- **Solution**: Keep `OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free` for chat. Use `OCR_VISION_MODEL=google/gemma-4-31b-it:free` only for vision OCR.
+- **Solution**: Keep `OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free` for chat.
 
 ### Timeline empty after upload
 - **Issue**: Documents uploaded but Timeline panel shows “No timeline events yet”
@@ -328,16 +346,24 @@ For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_
   4. Check server logs for `[Timeline] Total N events for ...`
   5. Set `TIMELINE_API_KEY` in `.env` for LLM-assisted extraction (same key as OpenRouter is fine)
 
-### FTS5 Syntax Error
-- **Issue**: Chat fails with "fts5: syntax error near ..."
-- **Status**: Fixed — queries with punctuation are now sanitized
-- **If persists**: Check `database.py` line ~490 (`search_chunks_fts`)
-
 ### Vector Search Not Working
 - **Issue**: Embeddings disabled or models not loaded
 - **Why**: sentence-transformers requires significant installation
 - **Current State**: Optional — system falls back to FTS5 if unavailable
 - **To Enable**: `pip install sentence-transformers`
+
+### Restore a database backup
+Before an upgrade that changes the database, the app saves a dated copy in the `backups` folder, next to `kanoonvault.db`. If the copy can't be made, the app doesn't start and the database isn't changed.
+
+To go back to a copy:
+1. Close KanoonVault.
+2. Move `kanoonvault.db`, `kanoonvault.db-wal` and `kanoonvault.db-shm` (if they are there) to another folder. Keep them until you have checked the result.
+3. Copy the backup next to where `kanoonvault.db` was and rename the copy to `kanoonvault.db`.
+4. Start KanoonVault. It upgrades the restored database again, after making a new backup.
+
+Cases and documents added after the backup won't be in the restored database. The backup holds the database only, not the files in `uploads`.
+
+Backups contain your case data, and permanently deleting a case doesn't remove it from them. Delete old backups yourself when you no longer need them.
 
 ### Port 8000 Already in Use
 - **Solution**: Change PORT in `config.py` or use:
@@ -352,6 +378,7 @@ For a broader architectural view, see [`docs/DESIGN_REFERENCES.md`](docs/DESIGN_
 - **documents** — Uploaded files (path, MIME type, upload date)
 - **text_chunks** — Chunked text with metadata (for LLM context)
 - **timeline_events** — Extracted dates and events
+- **document_checks** — Reading warnings for each document (no row means never checked)
 - **audit_logs** — User actions and access logs
 
 ### Full-Text Search (FTS5)
@@ -452,7 +479,7 @@ git push -u origin main
 
 Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 
-- Runs **offline** smoke tests on every push (no API keys required).
+- Runs all tests offline on Windows and Linux on every push (no API keys required).
 - If you add repository secrets, API key checks run too:
   - `OPENROUTER_API_KEY`
   - `TIMELINE_API_KEY` (optional if same as OpenRouter)
@@ -484,7 +511,7 @@ KanoonVault/
 ├── requirements.txt        # Python dependencies
 ├── services/               # Business logic modules
 │   ├── llm_service.py      #   Chat LLM streaming
-│   ├── ocr_service.py      #   Dual OCR pipeline
+│   ├── ocr_service.py      #   OCR
 │   ├── case_service.py     #   Case processing
 │   ├── timeline_service.py #   Timeline extraction
 │   ├── vector_memory_service.py  # ChromaDB embeddings
@@ -492,6 +519,7 @@ KanoonVault/
 ├── frontend/               # Static web UI
 │   ├── index.html          #   Main application
 │   ├── app.js              #   Frontend logic
+│   ├── chat_stream.js      #   Reads the chat reply
 │   ├── style.css           #   Styles
 │   └── setup.html          #   First-run setup wizard
 ├── docs/                   # Documentation
@@ -503,6 +531,7 @@ KanoonVault/
 │   ├── ci_smoke.py
 │   ├── create_icon.py
 │   └── test_*.py
+├── tests/                  # Automated tests
 ├── packaging/windows/      # Build & installer configs
 │   ├── build_windows_package.bat
 │   ├── kanoonvault-installer.iss

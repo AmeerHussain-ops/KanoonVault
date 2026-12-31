@@ -278,18 +278,18 @@
                             autocomplete="off">
                         <button type="button" class="toggle-key" id="toggleKey" title="Show/hide key">👁️</button>
                     </div>
-                    <span class="input-hint">Powers KanoonVault Chat & Legal Reasoning. Stored locally.</span>
+                    <span class="input-hint">Needed for chat. Your question and related document text are sent to OpenRouter.</span>
                 </div>
 
                 <div class="form-group" style="margin-top: 15px;">
                     <label for="roboflowKey">Roboflow API Key (GLM-OCR Vision)</label>
                     <div class="key-input-group">
-                        <input type="password" id="roboflowKey" placeholder="rf_•••••••••••••• or OpenRouter key"
+                        <input type="password" id="roboflowKey" placeholder="Your Roboflow key (optional)"
                             autocomplete="off">
                         <button type="button" class="toggle-key" id="toggleRoboflowKey"
                             title="Show/hide key">👁️</button>
                     </div>
-                    <span class="input-hint">Powers GLM-OCR Roboflow Workflow for document extraction.</span>
+                    <span class="input-hint">Saved but not used yet. To turn on vision OCR, see the README.</span>
                 </div>
 
                 <div id="statusMessage" class="status-message"></div>
@@ -357,16 +357,11 @@
             }
 
             testBtn.disabled = true;
-            showStatus('<span class="spinner"></span>Testing connection...', 'loading');
+            showStatus('Testing connection...', 'loading');
 
             try {
-                const response = await fetch('/api/setup/test-api-key?api_key=' + encodeURIComponent(apiKey), {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                });
-
+                const response = await postKey('/api/setup/test-api-key', { api_key: apiKey });
+                if (!response.ok) throw new Error(await problemText(response));
                 const data = await response.json();
 
                 if (data.valid) {
@@ -396,25 +391,16 @@
             const apiKey = apiKeyInput.value.trim();
             const roboflowKey = roboflowKeyInput ? roboflowKeyInput.value.trim() : '';
             continueBtn.disabled = true;
-            showStatus('<span class="spinner"></span>Saving API key(s)...', 'loading');
+            showStatus('Saving API key(s)...', 'loading');
 
             try {
-                const response = await fetch('/api/setup/save-api-key?api_key=' + encodeURIComponent(apiKey) + '&key_type=OPENROUTER', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                });
-
+                const response = await postKey('/api/setup/save-api-key', { api_key: apiKey, key_type: 'OPENROUTER' });
+                if (!response.ok) throw new Error(await problemText(response));
                 const data = await response.json();
 
                 if (roboflowKey) {
-                    await fetch('/api/setup/save-api-key?api_key=' + encodeURIComponent(roboflowKey) + '&key_type=ROBOFLOW', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        }
-                    });
+                    const second = await postKey('/api/setup/save-api-key', { api_key: roboflowKey, key_type: 'ROBOFLOW' });
+                    if (!second.ok) throw new Error('Roboflow key: ' + await problemText(second));
                 }
 
                 if (data.ok) {
@@ -433,8 +419,28 @@
             }
         }
 
+        // Keys go in the request body. Web addresses end up in logs and history.
+        function postKey(url, body) {
+            return fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+        }
+
+        async function problemText(response) {
+            if (response.status === 422) return 'This key has spaces or characters that are not allowed.';
+            const body = await response.json().catch(() => ({}));
+            return typeof body.detail === 'string' ? body.detail : 'Server error ' + response.status;
+        }
+
         function showStatus(message, type) {
-            statusMessage.innerHTML = message;
+            statusMessage.textContent = message;
+            if (type === 'loading') {
+                const spinner = document.createElement('span');
+                spinner.className = 'spinner';
+                statusMessage.prepend(spinner);
+            }
             statusMessage.className = 'status-message show status-' + type;
         }
 

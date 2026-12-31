@@ -4,12 +4,18 @@ Handles case detection from OCR text, creation, and updates.
 """
 import re
 import os
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
 import database as db
 from services.timeline_service import detect_case_metadata, extract_timeline_events
-from services.vector_memory_service import process_document_for_vector_memory
+from services.vector_memory_service import delete_document_chunks, process_document_for_vector_memory
+
+
+# Held while a document's text, search index and timeline are stored. Without it, opening
+# the timeline during an upload would build it a second time and add every event twice.
+_storing = threading.Lock()
 
 
 def detect_or_create_case(ocr_text: str, filename: str) -> tuple[int, bool]:
@@ -78,18 +84,25 @@ def _infer_case_name(text: str, meta: dict, filename: str) -> str:
     return f"{stem} Case"[:100]
 
 
-def process_upload(
+def process_upload(**document) -> dict:
+    """Add a document that has been read. Documents are added one at a time."""
+    with _storing:
+        return _process_upload(**document)
+
+
+def _process_upload(
     ocr_text: str,
     filename: str,
     filepath: str,
     file_type: str,
     case_id: int,
+    warnings: list[str],
 ) -> dict:
     """
     Full pipeline for CASE WORKSPACE MEMORY:
     - Assign uploaded file to current case (no auto-case creation)
     - store document
-    - store OCR text
+    - store OCR text and the warnings from reading it
     - extract and store timeline events
     Returns summary dict.
     
@@ -98,7 +111,7 @@ def process_upload(
     """
     case = db.get_case(case_id)
     if not case:
-        raise ValueError(f"Case {case_id} not found")
+        raise db.CaseGone
 
     # Get file size if file exists
     file_size = None
@@ -113,21 +126,36 @@ def process_upload(
         file_size=file_size,
     )
 
-    db.store_ocr_text(case_id, doc_id, ocr_text)
+    try:
+        db.store_ocr_text(case_id, doc_id, ocr_text)
+        db.save_document_check(doc_id, warnings)
 
-    # Process document for vector memory (chunking + embeddings)
-    process_document_for_vector_memory(case_id, doc_id, ocr_text, filename)
+        # Process document for vector memory (chunking + embeddings)
+        process_document_for_vector_memory(case_id, doc_id, ocr_text, filename)
 
-    events = extract_timeline_events(ocr_text, filename)
-    for ev in events:
-        db.add_timeline_event(
-            case_id=case_id,
-            event_date=ev.get("event_date"),
-            event_desc=ev["event_desc"],
-            source_file=ev["source_file"],
-            document_id=doc_id,  # Link timeline event to uploaded document
-            page_number=ev.get("page_number"),  # Page number if extracted
-        )
+        events = extract_timeline_events(ocr_text, filename)
+        for ev in events:
+            db.add_timeline_event(
+                case_id=case_id,
+                event_date=ev.get("event_date"),
+                event_desc=ev["event_desc"],
+                source_file=ev["source_file"],
+                document_id=doc_id,  # Link timeline event to uploaded document
+                page_number=ev.get("page_number"),  # Page number if extracted
+            )
+        if not db.get_document(doc_id):
+            raise db.CaseGone  # permanently deleted while this ran; clean up below
+    except Exception:
+        case_deleted = not db.get_document(doc_id)
+        # Don't leave a half-added document in the case.
+        try:
+            delete_document_chunks(case_id, doc_id)
+        except Exception as e:
+            print(f"[Upload] Search index cleanup failed: {type(e).__name__}")
+        db.delete_document(doc_id)
+        if case_deleted:
+            raise db.CaseGone from None
+        raise
 
     preview = ocr_text[:300].replace("\n", " ") + ("..." if len(ocr_text) > 300 else "")
 
@@ -138,11 +166,24 @@ def process_upload(
         "filename": filename,
         "ocr_preview": preview,
         "events_extracted": len(events),
+        "warnings": warnings,
     }
 
 
-def sync_case_timeline(case_id: int) -> dict:
-    """Build or refresh timeline from stored OCR (used after upload and when timeline is opened)."""
+def sync_case_timeline(case_id: int) -> dict | None:
+    """
+    Build the timeline from stored text when it is opened and empty.
+    Does nothing while a document is being added: that upload adds its own events.
+    """
+    if not _storing.acquire(blocking=False):
+        return None
+    try:
+        return _sync_case_timeline(case_id)
+    finally:
+        _storing.release()
+
+
+def _sync_case_timeline(case_id: int) -> dict:
     case = db.get_case(case_id)
     if not case:
         raise ValueError(f"Case {case_id} not found")

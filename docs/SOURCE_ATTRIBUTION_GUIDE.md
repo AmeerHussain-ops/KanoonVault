@@ -1,7 +1,7 @@
 # Source Attribution System Implementation Guide
 
 ## Overview
-KanoonVault features a legal source attribution system where every AI response attaches verified document citations and source links, allowing legal practitioners to directly preview or view the original case documents.
+After each AI answer, KanoonVault lists the documents whose text was given to the AI, with links to the originals. This shows where to check. It does **not** prove that a statement in the answer is supported by a document. Page numbers are shown for PDFs and multi-page TIFFs uploaded after this change; older documents need to be uploaded again.
 
 ## Architecture
 
@@ -19,7 +19,7 @@ KanoonVault features a legal source attribution system where every AI response a
 - `source_metadata`: JSON string containing:
   - `document_id`: Reference to document
   - `original_file_name`: Filename
-  - `page_number`: Page where chunk originated
+  - `page_number`: Not filled in yet
   - `case_id`: Associated case
   - `upload_date`: When document was uploaded
 
@@ -30,28 +30,18 @@ KanoonVault features a legal source attribution system where every AI response a
 retrieve_relevant_chunks(question, case_id, max_results=8)
 # Returns: (context_string, source_metadata_list)
 ```
-- Uses hybrid search (SQLite FTS5 + vector similarity)
+- Uses keyword search (SQLite FTS5). Vector search is off by default
+- Marks each source `matched: False` if nothing matched and the newest text was used instead
 - Returns text content alongside complete source metadata
 - Includes document IDs for direct file access and preview rendering
 
-#### Streaming Response & Fallback (`services/llm_service.py`)
+#### Streaming (`services/llm_service.py`)
 ```python
-async def stream_response(question: str, case_id: int) -> AsyncIterator[Tuple[str, List[Dict]]]
+async def stream_response(question: str, case_id: int) -> AsyncIterator[dict]
 ```
-- Streams LLM tokens while preserving source citations
-- Uses primary model (`z-ai/glm-5.2:free`) and automatically fails over to (`google/gemma-4-26b-a4b-it:free`) on stream errors/rate limits
-- For special file commands (e.g., "show original document"): yields metadata immediately without generating unnecessary chat completion
-
-#### Source Formatting (`services/llm_service.py`)
-```python
-format_source_references(source_metadata: List[Dict]) -> str
-```
-Formats citations in the standard structure:
-```
-Sources:
-[Document Name] — Page [123] — [DOC_ID:456]
-[Another Document] — [DOC_ID:789]
-```
+- Yields the events listed in `routes/chat.py`: text, notices, incomplete, error and sources
+- The fallback model is tried only if the first gave no text, so one answer never mixes two models
+- `build_sources()` makes the source list from the database, not from the AI's text
 
 ### 3. API Endpoints
 
@@ -65,19 +55,18 @@ Serves raw documents for browser inline viewing or download:
 
 #### POST `/chat/query`
 - **Request**: `{ question, case_id, stream: true }`
-- **Response**: Server-Sent Events (SSE) stream returning token stream followed by `Sources:` tags and `[DONE]`
+- **Response**: Server-Sent Events, one JSON object each. The last one is `{"type": "done"}`
 
 ### 4. Frontend Integration (`frontend/app.js`)
 
-Source tags are automatically parsed into interactive UI links:
-- `[DOC_ID:456]` → Clickable link opening `/documents/456/open` in browser or preview modal.
+`frontend/chat_stream.js` reads the events and `app.js` shows the sources as links. Links written by the AI itself are ignored.
 
 ## Workflow Summary
 
-1. **Upload**: Document is processed by Roboflow GLM-OCR / PyMuPDF / PaddleOCR.
-2. **Chunking**: Page numbers and document IDs are saved in `text_chunks`.
+1. **Upload**: Text is read with PyMuPDF or OCR.
+2. **Chunking**: Document IDs are saved in `text_chunks`.
 3. **Retrieval**: Relevant chunks are pulled during `chat/query`.
-4. **Attribution**: LLM output includes grounded citation footnotes with direct file links.
+4. **Attribution**: The documents given to the AI are listed under the answer.
 
 ---
-*Last Updated: August 2026*
+*Last Updated: December 2026*

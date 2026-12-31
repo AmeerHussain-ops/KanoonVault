@@ -49,7 +49,7 @@
       </div>
 
       <div id="sidebar-footer">
-        <div>KanoonVault v1.0 · Local-First</div>
+        <div>KanoonVault v1.0</div>
         <a href="/static/setup.html"
           style="color: #4a90e2; font-size: 12px; text-decoration: none; display: inline-block; margin-top: 4px;">⚙️
           Setup API Keys</a>
@@ -129,7 +129,7 @@
             autocomplete="off"></textarea>
           <button id="btn-send" title="Send">▲</button>
         </div>
-        <div class="input-hint">Answers are grounded in uploaded documents only · No legal advice</div>
+        <div class="input-hint">Questions and matching document text are sent to an AI service · Answers can be wrong, so check the documents · Not legal advice</div>
       </div>
 
       <!-- Hidden file input -->
@@ -226,10 +226,13 @@
     }
 
     function loadMainApp() {
-      // Load the main app script with cache-busting query parameter
-      const script = document.createElement('script');
-      script.src = '/static/app.js?t=' + Date.now();
-      document.body.appendChild(script);
+      // Load in order, with a cache-busting query parameter
+      for (const file of ['chat_stream.js', 'app.js']) {
+        const script = document.createElement('script');
+        script.src = '/static/' + file + '?t=' + Date.now();
+        script.async = false;
+        document.body.appendChild(script);
+      }
     }
 
     // Start the setup check

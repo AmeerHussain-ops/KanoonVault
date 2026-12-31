@@ -441,7 +441,7 @@ Get-Content "installer-output\CHECKSUM.txt"
 @"
 # KanoonVault Windows v1.0.0
 
-One-click Windows installation for KanoonVault - manage legal cases and documents with local-first architecture.
+One-click Windows installation for KanoonVault - manage legal cases and documents.
 
 ## What's Included
 - ✅ All dependencies bundled (no Python installation required)
@@ -449,7 +449,7 @@ One-click Windows installation for KanoonVault - manage legal cases and document
 - ✅ Full OCR capabilities (PaddleOCR, PyMuPDF, Tesseract)
 - ✅ Semantic search with ChromaDB
 - ✅ Secure API key management
-- ✅ Local-first architecture (data on your machine)
+- ✅ Files stored on your PC (AI features send some text to outside services)
 
 ## Installation
 1. Download KanoonVault-Setup.exe
@@ -474,7 +474,8 @@ On first run, the app will:
 4. Launch main dashboard
 
 ## Data Storage
-- Your files stay on YOUR machine (C:\Users\<Name>\AppData\Local\KanoonVault)
+- Your files are stored on your machine (C:\Users\<Name>\AppData\Local\KanoonVault), not encrypted
+- AI features send some text to outside services
 - Application installed separately (C:\Program Files\KanoonVault)
 - Database: SQLite3 in local storage
 - Embeddings: ChromaDB in local storage
@@ -604,7 +605,7 @@ In the main `README.md`, add a Windows section:
 - Internet connection (for AI features)
 
 **Data Storage:**
-- Your legal documents stored locally on your machine
+- Your legal documents are stored on your machine. AI features send some text to outside services
 - Database and embeddings stay on your PC
 - No cloud sync by default
 

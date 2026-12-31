@@ -78,8 +78,10 @@ def copy_env_template_if_needed(user_data_dir: Path):
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 
-# Vision OCR
+# Vision OCR (optional). If BOTH the key and the address are set, the full image
+# of every scanned page is sent to that address.
 OCR_VISION_API_KEY=
+OCR_VISION_URL=
 OCR_VISION_MODEL=GLM-OCR
 
 # Timeline extraction
@@ -87,6 +89,7 @@ TIMELINE_API_KEY=
 TIMELINE_MODEL=GLM-OCR
 
 MAX_CONTEXT_CHARS=6000
+MAX_UPLOAD_MB=100
 """
         env_path.write_text(env_content)
         print(f"[*] Created minimal .env at {env_path}")

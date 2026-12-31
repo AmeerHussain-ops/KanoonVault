@@ -7,14 +7,21 @@ Note: ChromaDB/vector search disabled until sentence-transformers is properly in
 """
 import os
 import json
+import logging
+import threading
 import chromadb
+from chromadb.config import Settings
 from typing import List, Dict, Any, Tuple
 
 import database as db
+from services.checks import add_checks, note_for_ai
+from services.pages import split_pages
 
 # Initialize ChromaDB client (but won't use it until embeddings work)
 CHROMA_PATH = os.path.join(os.path.dirname(__file__), "..", "chroma_db")
-chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
+# ChromaDB would otherwise try to send usage statistics to its maker.
+logging.getLogger("chromadb.telemetry.product.posthog").disabled = True
+chroma_client = chromadb.PersistentClient(path=CHROMA_PATH, settings=Settings(anonymized_telemetry=False))
 
 # Collection name for legal chunks
 COLLECTION_NAME = "legal_chunks"
@@ -41,13 +48,17 @@ def _initialize_embedder():
             embedder = None
 
 
+_opening = threading.Lock()
+
+
 def get_or_create_collection():
     """Get or create the ChromaDB collection for legal chunks."""
-    try:
-        collection = chroma_client.get_collection(name=COLLECTION_NAME)
-    except:
-        collection = chroma_client.create_collection(name=COLLECTION_NAME)
-    return collection
+    # One at a time: a search and an upload could otherwise both try to create it, and one would fail.
+    with _opening:
+        try:
+            return chroma_client.get_collection(name=COLLECTION_NAME)
+        except Exception:
+            return chroma_client.create_collection(name=COLLECTION_NAME)
 
 
 def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 200) -> List[str]:
@@ -135,9 +146,10 @@ def store_chunks_in_vector_db(case_id: int, document_id: int, chunks: List[str],
 
 
 def process_document_for_vector_memory(case_id: int, document_id: int, ocr_text: str,
-                                      filename: str = None, page_number: int = None):
+                                      filename: str = None):
     """
     Process OCR text: chunk it, create embeddings, store in both SQLite and ChromaDB.
+    Each chunk comes from one page, so its page number is exact.
     """
     if not ocr_text or len(ocr_text.strip()) == 0:
         return
@@ -145,8 +157,9 @@ def process_document_for_vector_memory(case_id: int, document_id: int, ocr_text:
     # Get document details for comprehensive metadata
     doc_details = db.get_document(document_id)
 
-    # Chunk the text
-    chunks = chunk_text(ocr_text)
+    # Chunk the text, page by page
+    paged = [(page, chunk) for page, body in split_pages(ocr_text) for chunk in chunk_text(body)]
+    chunks = [chunk for _, chunk in paged]
 
     if not chunks:
         return
@@ -156,7 +169,7 @@ def process_document_for_vector_memory(case_id: int, document_id: int, ocr_text:
 
     # Store chunks in SQLite and prepare metadata
     metadata_list = []
-    for i, chunk in enumerate(chunks):
+    for i, (page_number, chunk) in enumerate(paged):
         # Store in SQLite with comprehensive metadata
         source_metadata = json.dumps({
             "document_id": document_id,
@@ -246,12 +259,9 @@ def _normalize_chunk_text(text: str) -> str:
 
 
 def _keyword_score(result: Dict) -> float:
+    """1.0 for the best full-text match, then 1/2, 1/3 and so on."""
     if result.get("source") == "fts_search":
-        try:
-            rank = float(result.get("rank", 5))
-            return max(0.0, 1.0 / (rank + 1.0))
-        except Exception:
-            return 0.1
+        return 1.0 / (result.get("fts_position", 5) + 1.0)
     return 0.0
 
 
@@ -296,11 +306,6 @@ def _recency_boost(result: Dict) -> float:
     return 0.0
 
 
-def _length_penalty(result: Dict) -> float:
-    text = str(result.get("chunk_text") or "").strip()
-    return -0.15 if len(text) < 50 else 0.0
-
-
 def merge_search_results(fts_results: List[Dict], vector_results: List[Dict],
                         max_results: int = 10, query: str = "") -> List[Dict]:
     """
@@ -326,7 +331,6 @@ def merge_search_results(fts_results: List[Dict], vector_results: List[Dict],
         keyword_score = _keyword_score(result)
         metadata_score = _metadata_boost(result, query)
         recency_score = _recency_boost(result)
-        penalty = _length_penalty(result)
 
         if result.get("source") == "fts_search" and vector_score == 0.0:
             vector_score = 0.10
@@ -336,7 +340,6 @@ def merge_search_results(fts_results: List[Dict], vector_results: List[Dict],
             + 0.30 * keyword_score
             + 0.20 * metadata_score
             + 0.10 * recency_score
-            + penalty
         )
         result["hybrid_score"] = score
         scored_results.append(result)
@@ -349,16 +352,20 @@ def retrieve_relevant_chunks(query: str, case_id: int = None, max_results: int =
     """
     Main retrieval function: search both FTS and vector DB, merge results.
     Returns (formatted_context_string, source_metadata_list) tuple.
+
+    Each source has "matched": False when nothing matched the question and the
+    case's most recent text was used instead. Callers must tell the user.
     """
     if case_id is not None and db.get_case(case_id) is None:
         return "", []
 
     # Search FTS5 (DB joins exclude soft-deleted cases globally)
-    fts_results = db.search_chunks_fts(query, case_id, limit=max_results//2 + 1)
+    fts_results = db.search_chunks_fts(query, case_id, limit=max_results)
 
-    # Add source indicator
-    for result in fts_results:
+    # Results arrive best first
+    for position, result in enumerate(fts_results):
         result["source"] = "fts_search"
+        result["fts_position"] = position
 
     active_case_ids = db.list_active_case_id_strings()
 
@@ -423,18 +430,23 @@ def retrieve_relevant_chunks(query: str, case_id: int = None, max_results: int =
             "page_number": result.get("page_number") or metadata.get("page_number"),
             "case_id": result.get("case_id") or metadata.get("case_id"),
             "upload_date": result.get("uploaded_at") or metadata.get("upload_date"),
-            "chunk_text": result["chunk_text"]
+            "chunk_text": result["chunk_text"],
+            "matched": result.get("source") != "direct_fallback",
         }
 
         source_metadata.append(doc_info)
 
-        # Format context for LLM
+    add_checks(source_metadata)
+
+    # Format context for LLM
+    for i, doc_info in enumerate(source_metadata):
         filename = doc_info["original_file_name"] or "unknown"
         page_number = doc_info["page_number"] or "unknown"
 
         context_parts.append(
             f"[Chunk {i+1} | Source: {filename} | Page: {page_number}]\n"
-            f"{result['chunk_text']}"
+            + note_for_ai(doc_info["chunk_text"], doc_info["checked"], doc_info["warnings"])
+            + doc_info["chunk_text"]
         )
 
     return "\n\n---\n\n".join(context_parts), source_metadata
@@ -445,14 +457,8 @@ def delete_document_chunks(case_id: int, document_id: int):
     # Delete from SQLite (this also deletes from FTS5)
     db.delete_chunks_for_document(document_id)
 
-    # Delete from ChromaDB (match stored ids + metadata filter)
-    collection = get_or_create_collection()
-    chunk_ids = [f"case_{case_id}_doc_{document_id}_chunk_{i}" for i in range(1000)]  # Broad range to catch all
-
-    try:
-        collection.delete(ids=chunk_ids)
-    except Exception:
-        pass  # Ignore errors if chunks don't exist
+    # Delete from ChromaDB. The document number is unique across cases.
+    get_or_create_collection().delete(where={"document_id": str(document_id)})
 
 
 def delete_vector_embeddings_for_case(case_id: int) -> None:

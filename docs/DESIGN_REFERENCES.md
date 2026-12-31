@@ -4,7 +4,7 @@ This document captures the architecture inspirations, open-source references, an
 
 ## Vision & OCR Intelligence Pipeline
 
-- **Roboflow GLM-OCR Serverless Workflow** — https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr
+- **Roboflow GLM-OCR Serverless Workflow** — optional; use your own workflow address in `OCR_VISION_URL`
   - Primary cloud vision model endpoint for legal document OCR and structured text extraction.
 
 - **PyMuPDF (`fitz`)** — https://github.com/pymupdf/PyMuPDF
@@ -36,7 +36,7 @@ This document captures the architecture inspirations, open-source references, an
 ## Memory OS & Resilient Model Architecture
 
 - **OpenRouter Fallback Architecture**
-  - Primary model: `z-ai/glm-5.2:free`
+  - Primary model: `nvidia/nemotron-3-ultra-550b-a55b:free`
   - Automatic fallback model: `google/gemma-4-26b-a4b-it:free`
   - Seamless stream failover on 429/503 rate limit and availability events.
 

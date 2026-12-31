@@ -1,8 +1,22 @@
 """
 KanoonVault Pydantic Models
 """
-from pydantic import BaseModel, Field
-from typing import Optional
+import re
+from datetime import date as _date
+
+from pydantic import BaseModel, Field, field_validator
+from typing import Literal, Optional
+
+
+def _check_date(value: str) -> str:
+    """Accept only a real calendar date written as YYYY-MM-DD."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Use the format YYYY-MM-DD")
+    try:
+        _date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("This is not a real date") from None
+    return value
 
 
 class CaseCreate(BaseModel):
@@ -11,8 +25,10 @@ class CaseCreate(BaseModel):
 
 
 class CaseUpdate(BaseModel):
-    status: str  # active | closed | reopened
+    status: Literal["active", "closed", "reopened"]
     date: str    # YYYY-MM-DD
+
+    _valid_date = field_validator("date")(_check_date)
 
 
 class TimelineEventCreate(BaseModel):
@@ -21,11 +37,25 @@ class TimelineEventCreate(BaseModel):
     event_desc: str
     source_file: Optional[str] = None
 
+    @field_validator("event_date")
+    @classmethod
+    def _valid_event_date(cls, value):
+        return _check_date(value) if value else None
+
 
 class ChatQuery(BaseModel):
     question: str
     case_id: Optional[int] = None      # None = global search
     stream: bool = True
+
+
+class ApiKeyTest(BaseModel):
+    # Printable ASCII without spaces, so a key can't add lines to .env or a header.
+    api_key: str = Field(min_length=1, max_length=500, pattern=r"^[!-~]+$")
+
+
+class ApiKeySave(ApiKeyTest):
+    key_type: Literal["OPENROUTER", "ROBOFLOW", "OCR_VISION", "TIMELINE"] = "OPENROUTER"
 
 
 class UploadRequest(BaseModel):
@@ -39,6 +69,7 @@ class UploadResponse(BaseModel):
     filename: str
     ocr_preview: str
     events_extracted: int
+    warnings: list[str] = []  # shown at upload; not saved yet
     # Note: is_new_case removed - files always belong to current case workspace
 
 

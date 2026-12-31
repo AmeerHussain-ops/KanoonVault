@@ -22,13 +22,13 @@ When users open KanoonVault for the first time, they go through a guided setup p
                     ⚖️
 
             Welcome to KanoonVault
-        Your private, local-first legal case vault.
+        Your legal case workspace.
         Your case data is stored on your computer.
 
     ✓ Upload and OCR legal documents
     ✓ Automatic case timeline extraction
     ✓ AI-powered case chat grounded in your documents
-    ✓ No cloud storage—everything stays on your computer
+    ✓ Files are stored on this computer. AI features send some text to outside services
 
                 [ Get Started ]
 ```
@@ -151,8 +151,8 @@ POST /api/setup/confirm-storage-location
 
 3. **Secure Storage**
    - Uses Windows Credential Manager (DPAPI)
-   - Falls back to encrypted .env file
-   - Never sent to external services
+   - Falls back to a plain-text .env file (not encrypted)
+   - Sent only to OpenRouter
    - Only tested, not stored, during test phase
 
 **User actions**:

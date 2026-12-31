@@ -41,12 +41,8 @@ def get_api_key(key_type: str = "OPENROUTER") -> str:
         "TIMELINE": "TIMELINE_API_KEY",
     }
     env_var = env_map.get(key_type, f"{key_type}_API_KEY")
-    val = os.getenv(env_var, "").strip()
-    if val:
-        return val
-
-    # Fallback to OPENROUTER_API_KEY if specific key not set
-    return os.getenv("OPENROUTER_API_KEY", "").strip()
+    # Never fall back to another service's key: it would be sent to the wrong company.
+    return os.getenv(env_var, "").strip()
 
 
 _openrouter_default_url = "https://openrouter.ai/api/v1/chat/completions"
@@ -55,11 +51,11 @@ OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "nvidia/nemotron-3-ultra-550b-a
 OPENROUTER_FALLBACK_MODEL = os.getenv("OPENROUTER_FALLBACK_MODEL", "google/gemma-4-26b-a4b-it:free")
 OPENROUTER_URL = os.getenv("OPENROUTER_URL", _openrouter_default_url)
 
-# ── Vision OCR — GLM-OCR via Roboflow Workflow
-_roboflow_ocr_url = "https://serverless.roboflow.com/ameer-hussain/workflows/glm-ocr-ocr"
-OCR_VISION_API_KEY = os.getenv("OCR_VISION_API_KEY", "") or os.getenv("TIMELINE_API_KEY", "")
+# ── Vision OCR — sends page images to an outside service.
+# Off unless both the key and the address are set. No default address.
+OCR_VISION_API_KEY = os.getenv("OCR_VISION_API_KEY", "").strip()
 OCR_VISION_MODEL = os.getenv("OCR_VISION_MODEL", "GLM-OCR")
-OCR_VISION_URL = os.getenv("OCR_VISION_URL", _roboflow_ocr_url)
+OCR_VISION_URL = os.getenv("OCR_VISION_URL", "").strip()
 
 # ── Timeline extraction (text-only, from OCR output)
 TIMELINE_API_KEY = os.getenv("TIMELINE_API_KEY", "")
@@ -71,6 +67,19 @@ MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "6000"))
 
 # Upload directory
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "uploads")
+
+# Largest file that can be uploaded, in MB
+def _positive_int(name: str, default: int) -> int:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    if value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value)
+    print(f"[Config] {name} must be a whole number above 0. Using {default}.")
+    return default
+
+
+MAX_UPLOAD_MB = _positive_int("MAX_UPLOAD_MB", 100)
 
 # Server port (used in start.bat)
 PORT = int(os.getenv("PORT", "8000"))

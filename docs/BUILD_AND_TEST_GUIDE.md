@@ -281,7 +281,7 @@ certutil -hashfile "installer-output\KanoonVault-Setup.exe" SHA256 | Tee-Object 
    - ✅ Full-featured OCR (PaddleOCR, PyMuPDF, Tesseract)
    - ✅ Vector embeddings with ChromaDB
    - ✅ Secure API key management (Windows Credential Manager)
-   - ✅ Local-first architecture (data on your machine only)
+   - ✅ Files stored on your PC (AI features send some text to outside services)
 
    ## Installation
    1. Download `KanoonVault-Setup.exe`
@@ -310,7 +310,7 @@ certutil -hashfile "installer-output\KanoonVault-Setup.exe" SHA256 | Tee-Object 
    - **Application**: Installed in `Program Files\KanoonVault` (optional on uninstall)
    - **Database**: SQLite3 for case management
    - **Vector Store**: ChromaDB for semantic search
-   - **No Cloud**: All processing happens on your machine
+   - **Outside services**: Chat sends your question and matching document text to an AI service
 
    ## API Key Setup
    - Sign up free at https://openrouter.ai/

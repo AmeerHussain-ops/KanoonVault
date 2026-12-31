@@ -1597,3 +1597,40 @@ body {
     color: var(--bg-primary);
     text-decoration: none;
 }
+
+/* ── Notes and sources under an answer ───────────────────────────────────── */
+.answer-note,
+.answer-sources {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent-secondary);
+  font-size: 13px;
+}
+
+.answer-note-warning {
+  border-left: 3px solid var(--danger);
+}
+
+.reading-warnings {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--danger);
+  font-size: 11px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.reading-warnings ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.reading-warnings summary {
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+.answer-sources-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}

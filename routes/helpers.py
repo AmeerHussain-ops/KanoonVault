@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 
+import config
 import database as db
 
 TRASH_RETENTION_DAYS = int(os.getenv("TRASH_AUTO_PURGE_AFTER_DAYS", "30"))
@@ -19,6 +20,15 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 MAX_TEXT_PREVIEW_BYTES = 512 * 1024
+
+
+def max_upload_bytes() -> int:
+    return config.MAX_UPLOAD_MB * 1024 * 1024
+
+
+def too_large_message() -> str:
+    return (f"This file is too large. The limit is {config.MAX_UPLOAD_MB} MB. "
+            "Split it, or change MAX_UPLOAD_MB in the .env file and restart the app.")
 IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "bmp", "tiff", "webp"}
 
 
@@ -107,6 +117,12 @@ def purge_case_physical(case_id: int) -> tuple[bool, int, list[str]]:
     paths, ok = db.delete_case_cascade_sql(case_id)
     if not ok:
         return False, n_docs, paths
+
+    # Again, in case a document was being added while the records were removed.
+    try:
+        delete_vector_embeddings_for_case(case_id)
+    except RuntimeError as e:
+        print(f"[Delete] Second search index cleanup failed: {type(e.__cause__).__name__}")
 
     for p in paths:
         try:

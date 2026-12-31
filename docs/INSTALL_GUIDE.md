@@ -64,7 +64,7 @@ After installation completes, the app launches automatically and shows **First-L
 **Where will my files be stored?**
 - Default location: `C:\Users\YourName\AppData\Local\KanoonVault`
   - This is on your computer
-  - Your files stay private on your machine
+  - Your files are stored here, not encrypted
   - You can change this location if desired
 
 **Two options:**
@@ -146,12 +146,12 @@ After installation completes, the app launches automatically and shows **First-L
 ## Common Questions
 
 ### Q: Where are my files stored?
-**A:** In the location you chose during setup (default: `C:\Users\YourName\AppData\Local\KanoonVault`). Your files never leave your computer.
+**A:** In the location you chose during setup (default: `C:\Users\YourName\AppData\Local\KanoonVault`). The files are not encrypted. AI features send some of their text, and optional vision OCR sends page images, to outside services (see the README).
 
 ### Q: Is there a cost?
 **A:** 
 - KanoonVault app: **Free**
-- OpenRouter API key: **Free to start** ($5 credit), then pay as you use AI features
+- OpenRouter API key: The default models are free, with usage limits. Paid models cost extra; see openrouter.ai for current prices
 
 ### Q: Can I move my files later?
 **A:** Yes! You can change the storage location in Settings (feature coming soon). Your files can be migrated to a new location.
@@ -169,7 +169,7 @@ After installation completes, the app launches automatically and shows **First-L
 
 ### Q: Is it safe?
 **A:** 
-- Your files stay on YOUR computer (not uploaded to cloud)
+- Your files are stored on your computer. AI features send some text to outside services (see the README)
 - API key stored securely in Windows Credential Manager
 - Source code is open - you can review it on GitHub
 
@@ -354,6 +354,6 @@ Before installing, verify your computer has:
 
 ---
 
-**Installation complete! Start managing your legal documents locally on your machine.**
+**Installation complete! You can now add your first case.**
 
 Need help? See the troubleshooting section above or create a GitHub issue.

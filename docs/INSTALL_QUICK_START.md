@@ -200,13 +200,13 @@
 │  Manage your legal cases and documents locally  │
 │                                                  │
 │  Features:                                       │
-│  ✓ Store documents securely on your PC          │
+│  ✓ Store documents on your PC (not encrypted)   │
 │  ✓ Organize into legal cases                    │
 │  ✓ Extract text from images (OCR)               │
 │  ✓ Search all documents instantly               │
 │  ✓ AI-powered analysis (with API key)           │
 │                                                  │
-│  Your data stays on YOUR machine - 100% private │
+│  Files stay on this PC; AI features send text   │
 │                                                  │
 │       [ Get Started ]                           │
 │                                                  │
@@ -305,9 +305,9 @@ Your Computer
 │        └─ storage-config.json         ← Setup status
 │
 └─ (Optional) OpenRouter API            ← External (AI only)
-   http://api.openrouter.ai/            ← No data stored here
+   http://api.openrouter.ai/            ← Receives your question and matching document text
 
-Key Point: Your legal documents NEVER leave C:\Users\<YourName>\AppData\Local\KanoonVault\
+Key Point: Files are stored in the folder above, not encrypted. AI features send some text to outside services.
 ```
 
 ---
@@ -434,7 +434,7 @@ Dashboard with all data preserved ✓
 📁 Files stored: C:\Users\YourName\AppData\Local\KanoonVault\
 🔑 API key needed: Optional (for AI features)
 💻 Internet needed: Yes for AI, No for local features
-🔒 Privacy: All data stays on your machine
+🔒 Privacy: Files are stored on your PC. AI features send some text to outside services
 ```
 
 **Need Help?**
@@ -457,4 +457,4 @@ You now have KanoonVault installed and ready to use!
 4. Search across all documents
 5. (Optional) Use AI for analysis
 
-**Your data is secure and local. Enjoy!**
+**Files are stored on your PC, not encrypted. AI features send some text to outside services.**

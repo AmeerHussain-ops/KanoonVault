@@ -22,7 +22,7 @@ Thank you for your interest in contributing.
    ```
 5. Run the app:
    ```bash
-   py -3.10 -m uvicorn main:app --host 0.0.0.0 --port 8000
+   py -3.10 -m uvicorn main:app --host 127.0.0.1 --port 8000
    ```
    Or on Windows: `start.bat`
 
@@ -35,6 +35,9 @@ Thank you for your interest in contributing.
 ## Tests
 
 ```bash
+pip install -r requirements-dev.txt
+py -3.10 -m pytest tests
+node --test tests/frontend/chat_stream.test.mjs
 py -3.10 scripts/ci_smoke.py --offline
 py -3.10 scripts/test_dual_ocr.py path/to/sample.png
 ```

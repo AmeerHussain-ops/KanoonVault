@@ -219,18 +219,18 @@ The system distinguishes between:
 
 2. **Secure storage**
    - Windows Credential Manager (DPAPI encryption)
-   - Falls back to encrypted environment file if needed
+   - If that isn't available, falls back to a plain-text `.env` file (not encrypted)
    - Never stored as plain text in source code
 
 3. **Minimal test requests**
-   - Single message, minimal tokens
-   - Doesn't consume meaningful credits
+   - Asks OpenRouter about the key only; no AI model is used
+   - Costs nothing
    - No data sent except the key
 
-4. **Direct API calls**
-   - Frontend talks directly to OpenRouter
-   - Backend receives tested key only
-   - Server never handles untested keys
+4. **How the test works**
+   - The setup page sends the key to the app on this PC, in the request body
+   - The app asks OpenRouter and shows the result
+   - The key is saved only when you choose to save it
 
 5. **Clear error messages**
    - Users understand what went wrong

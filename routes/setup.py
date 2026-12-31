@@ -5,6 +5,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+from models import ApiKeySave, ApiKeyTest
+
 router = APIRouter(prefix="/api/setup", tags=["setup"])
 
 
@@ -25,45 +27,30 @@ def setup_status():
 
 
 @router.post("/test-api-key")
-async def test_api_key(api_key: str):
-    """Test an OpenRouter API key without saving it."""
-    if not api_key or not api_key.strip():
-        return {"valid": False, "status": "empty", "message": "❌ API key cannot be empty"}
-
-    try:
-        from services.api_key_service import test_api_key_async
-        result = await test_api_key_async(api_key.strip())
-        return {
-            "valid": result.valid,
-            "status": result.status,
-            "message": result.message,
-            "details": result.details,
-        }
-    except Exception as e:
-        print(f"[Setup] Error testing API key: {e}")
-        return {
-            "valid": False,
-            "status": "test_error",
-            "message": f"❌ Test failed: {str(e)[:100]}",
-            "details": {"error": str(e)},
-        }
+async def test_api_key(body: ApiKeyTest):
+    """Test an OpenRouter API key without saving it. The key is in the body, never the URL."""
+    from services.api_key_service import test_api_key_async
+    result = await test_api_key_async(body.api_key)
+    return {
+        "valid": result.valid,
+        "status": result.status,
+        "message": result.message,
+        "details": result.details,
+    }
 
 
 @router.post("/save-api-key")
-def save_api_key(api_key: str, key_type: str = "OPENROUTER"):
-    """Save a validated API key to secure storage."""
-    if not api_key or not api_key.strip():
-        raise HTTPException(400, "API key cannot be empty")
-
+def save_api_key(body: ApiKeySave):
+    """Save an API key to the system's credential store."""
     try:
         from credentials import save_api_key as save_key_func
-        success = save_key_func(key_type, api_key.strip())
-        if success:
-            return {"ok": True, "message": "API key saved successfully", "key_type": key_type}
-        return {"ok": False, "message": "Failed to save API key", "key_type": key_type}
+        success = save_key_func(body.key_type, body.api_key)
     except Exception as e:
-        print(f"[Setup] Error saving API key: {e}")
-        raise HTTPException(500, f"Failed to save API key: {e}")
+        print(f"[Setup] Error saving API key: {type(e).__name__}")
+        raise HTTPException(500, "Failed to save API key") from None
+    if success:
+        return {"ok": True, "message": "API key saved successfully", "key_type": body.key_type}
+    return {"ok": False, "message": "Failed to save API key", "key_type": body.key_type}
 
 
 @router.get("/storage-location")

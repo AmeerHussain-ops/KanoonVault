@@ -4,8 +4,11 @@ SQLite with FTS5 for full-text search over OCR'd legal documents.
 Storage and timeline design are inspired by MemoryOS and EverOS patterns.
 Includes support for audit logs, case isolation, and structured legal memory.
 """
+import json
+import re
 import sqlite3
 import os
+from datetime import datetime
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent.parent / "kanoonvault.db"
@@ -116,8 +119,67 @@ def _ensure_production_tables(conn):
         """)
 
 
+class BackupFailed(RuntimeError):
+    """The database was not changed. The message is safe to show to the user."""
+
+
+def _table_counts(conn) -> dict[str, int]:
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return {n: conn.execute('SELECT COUNT(*) FROM "{}"'.format(n.replace('"', '""'))).fetchone()[0] for n in names}
+
+
+def backup_before_upgrade() -> Path | None:
+    """
+    Copy an older database to backups/ before its tables are changed, and check the copy.
+    Returns None if there is nothing to upgrade. Raises BackupFailed, having changed nothing.
+    """
+    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+        return None
+    partial = source = copy = None
+    try:
+        # Read-only, so nothing here can change the database.
+        source = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)
+        tables = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not tables or "document_checks" in tables:
+            return None
+
+        folder = DB_PATH.parent / "backups"
+        folder.mkdir(exist_ok=True)
+        name = f"{DB_PATH.stem}-{datetime.now():%Y%m%d-%H%M%S-%f}"
+        partial, final = folder / f"{name}.partial", folder / f"{name}.db"
+        partial.touch(exist_ok=False)
+        copy = sqlite3.connect(partial)
+        source.execute("BEGIN")  # the copy and the counts below must see the same rows
+        before = _table_counts(source)
+        source.backup(copy)
+        copy.execute("PRAGMA journal_mode=DELETE")  # keep the backup in one file
+        if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or _table_counts(copy) != before:
+            raise BackupFailed("the copy does not match the database")
+        copy.close()
+        partial.replace(final)
+        print(f"[Database] Backup made before the upgrade: {final}")
+        return final
+    except (sqlite3.Error, OSError, BackupFailed) as e:
+        if copy:
+            copy.close()
+        if partial:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise BackupFailed(
+            f"KanoonVault did not start. The database must be backed up before this upgrade, and the backup failed ({e}). "
+            f"Your database was not changed. Check that the disk has free space and that {DB_PATH.parent} can be "
+            "written to, then start the app again."
+        ) from None
+    finally:
+        if source:
+            source.close()
+
+
 def init_db():
-    """Create all tables on first run. Idempotent."""
+    """Create all tables on first run. Idempotent. An older database is backed up first."""
+    backup_before_upgrade()
     conn = get_conn()
     with conn:
         # --- Cases table ---
@@ -227,6 +289,16 @@ def init_db():
                 timestamp   TEXT DEFAULT (datetime('now','localtime')),
                 details     TEXT,
                 ip_address  TEXT
+            )
+        """)
+
+        # --- Warnings from reading each document. No row means it was never checked. ---
+        # CASCADE: they go with the document, also if an older version of the app deletes it.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS document_checks (
+                document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+                warnings    TEXT NOT NULL,  -- JSON list
+                checked_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
             )
         """)
 
@@ -376,14 +448,21 @@ def case_ids_soft_deleted_before(days: int) -> list[int]:
 
 # ── Document CRUD ──────────────────────────────────────────────────────────────
 
+class CaseGone(Exception):
+    """The case was deleted or moved to Trash."""
+
+
 def create_document(case_id: int, original_filename: str, stored_file_path: str,
                   mime_type: str = None, file_size: int = None) -> int:
+    """Add the record. Checks the case in the same statement, so it can't be deleted in between."""
     conn = get_conn()
     with conn:
-        cur = conn.execute("""
+        cur = conn.execute(f"""
             INSERT INTO documents (case_id, original_filename, stored_file_path, mime_type, file_size)
-            VALUES (?, ?, ?, ?, ?)
-        """, (case_id, original_filename, stored_file_path, mime_type, file_size))
+            SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM cases WHERE id = ? AND {_active_case_predicate()})
+        """, (case_id, original_filename, stored_file_path, mime_type, file_size, case_id))
+        if cur.rowcount != 1:
+            raise CaseGone
         return cur.lastrowid
 
 
@@ -401,6 +480,35 @@ def get_document(document_id: int) -> dict | None:
     conn = get_conn()
     row = conn.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
     return dict(row) if row else None
+
+
+def save_document_check(document_id: int, warnings: list[str]) -> bool:
+    """Save or replace a document's warnings. An empty list means none were found. False if it was deleted."""
+    conn = get_conn()
+    with conn:
+        cur = conn.execute("""
+            INSERT INTO document_checks (document_id, warnings)
+            SELECT ?, ? WHERE EXISTS (SELECT 1 FROM documents WHERE id = ?)
+            ON CONFLICT(document_id) DO UPDATE SET warnings = excluded.warnings, checked_at = excluded.checked_at
+        """, (document_id, json.dumps(warnings, ensure_ascii=False), document_id))
+        return cur.rowcount == 1
+
+
+def get_document_checks(document_ids) -> dict[int, dict]:
+    """{document_id: {"warnings", "checked_at"}}. Documents that were never checked are left out."""
+    ids = list(document_ids)
+    conn = get_conn()
+    rows = conn.execute(
+        f"SELECT * FROM document_checks WHERE document_id IN ({','.join('?' * len(ids))})", ids
+    ).fetchall()
+    return {r["document_id"]: {"warnings": json.loads(r["warnings"]), "checked_at": r["checked_at"]} for r in rows}
+
+
+def get_ocr_text(document_id: int) -> str:
+    """The text saved for a document."""
+    conn = get_conn()
+    rows = conn.execute("SELECT content FROM ocr_texts WHERE document_id = ?", (document_id,)).fetchall()
+    return "\n".join(r["content"] or "" for r in rows)
 
 
 def get_document_path(document_id: int) -> str | None:
@@ -571,21 +679,67 @@ def get_recent_chunks_for_case(case_id: int, limit: int = 10) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def search_chunks_fts(query: str, case_id: int = None, limit: int = 10) -> list[dict]:
-    """Search chunks using FTS5 full-text search (active cases only)."""
-    conn = get_conn()
-    import re
+# Words that carry no meaning in a question. Without this list they would match
+# almost every chunk and push the useful ones down.
+_STOPWORDS = frozenset("""
+a about all am an and any are as at be been being but by can could did do does for from had has have
+he her him his how i if in into is it its may me might my no nor not of on or our please shall she
+should so such tell than that the their them then there these they this those to us was we were what
+when where which who whom whose why will with would you your
+کیا کون کب کہاں کیوں کیسے کتنی کتنا کتنے کس کی کا کے کو میں سے پر نے ہے ہیں تھا تھی تھے ہوا ہوئی ہوئے
+اور یا یہ وہ اس ان جو تو بھی گیا گئی گئے کر
+""".split())
 
-    # Sanitize user query for FTS5 MATCH (remove punctuation that breaks FTS parser)
-    if not query:
-        return []
-    fts_query = re.sub(r"[^\w\s]", " ", query).strip()
-    # Collapse multiple spaces
-    fts_query = re.sub(r"\s+", " ", fts_query)
+
+# "the will" is a document and "in May" is a month, but "will he" and "may he" are filler.
+_LEGAL_WORD = re.compile(
+    r"\b(?:the|a|this|that|his|her|their|my|last|registered|original|forged)\s+(will)\b"
+    r"|\b(?:in|of|on|by|since|until|till|during|from|before|after|last|this|\d{1,2}(?:st|nd|rd|th)?)\s+(may)\b"
+    r"|\b(may),?\s+\d", re.IGNORECASE)
+_MONTHS = ("january february march april may june july august september october november december").split()
+
+
+def _date_phrases(question: str) -> list[str]:
+    """Other ways a date in the question may be written in a document."""
+    from services.timeline_service import _find_dates_in_text
+    phrases = []
+    for _, iso in _find_dates_in_text(question):
+        y, m, d = iso.split("-")
+        name, day = _MONTHS[int(m) - 1], int(d)
+        suffix = "th" if 10 < day < 14 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+        phrases += [f"{d} {m} {y}", f"{day} {int(m)} {y}", f"{d} {m} {y[2:]}", f"{y} {m} {d}"]
+        for month in (name, name[:3]):
+            phrases += [f"{day} {month} {y}", f"{d} {month} {y}", f"{day}{suffix} {month} {y}",
+                        f"{month} {day} {y}", f"{month} {day}{suffix} {y}"]
+    return list(dict.fromkeys(phrases))
+
+
+def build_fts_query(question: str) -> str:
+    """
+    Turn a question into an FTS5 query that matches ANY useful word.
+    Every term is quoted, so words such as AND, OR and NOT are plain text.
+    """
+    question = question or ""
+    legal = {w.lower() for groups in _LEGAL_WORD.findall(question) for w in groups if w}
+    terms: list[str] = _date_phrases(question)[:28]
+    for word in question.split():
+        parts = re.findall(r"\w+", re.sub(r"['’]s\b", "", word))
+        if any(c.isdigit() for c in word):
+            parts = [" ".join(parts)]  # 123/2024 and 100,000 stay together
+        for part in parts:
+            term = part.replace("_", " ").strip().lower()
+            if (len(term) > 1 or term.isdigit()) and (term not in _STOPWORDS or term in legal) and term not in terms:
+                terms.append(term)
+    return " OR ".join(f'"{t}"' for t in terms[:68])
+
+
+def search_chunks_fts(query: str, case_id: int = None, limit: int = 10) -> list[dict]:
+    """Chunks that share any useful word with the question, best match first (active cases only)."""
+    fts_query = build_fts_query(query)
     if not fts_query:
         return []
+    conn = get_conn()
 
-    # Execute using sanitized fts_query
     if case_id:
         rows = conn.execute(f"""
             SELECT chunk_texts.*, tc.chunk_text, tc.page_number, tc.source_metadata,
@@ -631,6 +785,17 @@ def delete_chunks_for_document(document_id: int):
 
             # Delete from main table
             conn.execute(f"DELETE FROM text_chunks WHERE document_id = ?", (document_id,))
+
+
+def delete_document(document_id: int) -> None:
+    """Remove one document and everything read from it, in one transaction."""
+    conn = get_conn()
+    with conn:
+        conn.execute("DELETE FROM chunk_texts WHERE chunk_id IN (SELECT id FROM text_chunks WHERE document_id = ?)",
+                     (document_id,))
+        for table in ("text_chunks", "ocr_texts", "timeline_events"):
+            conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
 
 def list_documents_with_meta(case_id: int) -> list[dict]:

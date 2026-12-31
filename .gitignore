@@ -25,6 +25,7 @@ Thumbs.db
 # ── Local Runtime Data ───────────────────────────────────────
 kanoonvault.db
 *.sqlite3
+backups/
 *.db-shm
 *.db-wal
 chroma_db/

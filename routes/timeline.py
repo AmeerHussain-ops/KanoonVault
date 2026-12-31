@@ -9,6 +9,7 @@ import database as db
 from models import TimelineEventCreate
 from routes.helpers import audit, resolve_case
 from services.case_service import sync_case_timeline
+from services.checks import add_checks
 
 router = APIRouter(tags=["timeline"])
 
@@ -23,7 +24,7 @@ def get_timeline(case_id: int, allow_trash: bool = Query(False)):
             events = db.get_timeline(case_id)
         except Exception as e:
             print(f"[Timeline] Auto-sync failed for case {case_id}: {e}")
-    return {"case_id": case_id, "case_name": case["case_name"], "events": events}
+    return {"case_id": case_id, "case_name": case["case_name"], "events": add_checks(events)}
 
 
 @router.post("/timeline/event")

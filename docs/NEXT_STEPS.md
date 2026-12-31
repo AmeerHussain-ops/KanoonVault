@@ -131,7 +131,7 @@ git pull origin feature/windows-packaging
 
 ## Architecture Summary
 
-The implementation creates a **local-first desktop application**:
+The implementation creates a **desktop application** that stores its files on the PC:
 
 ```
 User's Computer
@@ -156,9 +156,9 @@ User's Computer
 ```
 
 **Key Properties:**
-- ✅ All user data stays on user's machine
+- ⚠️ Files are stored on the user's machine. AI features send some text to outside services
 - ✅ Backend only listens on 127.0.0.1:8000 (localhost-only)
-- ✅ No cloud sync or external storage
+- ✅ No cloud sync
 - ✅ Updates don't touch user data (separate directories)
 - ✅ Secure credential storage (Windows Credential Manager)
 

@@ -350,7 +350,7 @@ function renderCasesList() {
         item.innerHTML = `
       <div class="case-item-name">${escHtml(c.case_name)}</div>
       <div class="case-item-meta">
-        <span class="case-badge badge-${c.status}">${c.status}</span>
+        <span class="case-badge ${badgeClass(c.status)}">${escHtml(c.status)}</span>
         <span class="case-doc-count">${c.doc_count} doc${c.doc_count !== 1 ? 's' : ''}</span>
       </div>
     `;
@@ -432,18 +432,19 @@ function addContextDivider(label) {
 function updateBannerBadge(status) {
     activeStatus = status;
     bannerStatusBadge.textContent = status;
-    bannerStatusBadge.className = `case-badge badge-${status}`;
+    bannerStatusBadge.className = `case-badge ${badgeClass(status)}`;
 }
 
 // ── Case Status Management ─────────────────────────────────────────────────
 async function updateCaseStatus(caseId, newStatus) {
     try {
         const today = new Date().toISOString().split('T')[0];
-        await fetch(`${API}/case/update/${caseId}`, {
+        const resp = await fetch(`${API}/case/update/${caseId}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ status: newStatus, date: today }),
         });
+        if (!resp.ok) throw new Error(`Server error ${resp.status}`);
 
         updateBannerBadge(newStatus);
 
@@ -514,9 +515,10 @@ function addStreamingBubble() {
     return el.querySelector('.msg-bubble');
 }
 
-function docOpenHref(documentId) {
-    if (activeCaseId == null) return `${API}/documents/${documentId}/open`;
-    return `${API}/documents/${documentId}/open?case_id=${activeCaseId}`;
+function docOpenHref(documentId, caseId = activeCaseId) {
+    const id = encodeURIComponent(documentId);
+    if (caseId == null) return `${API}/documents/${id}/open`;
+    return `${API}/documents/${id}/open?case_id=${encodeURIComponent(caseId)}`;
 }
 
 function markdownToHtml(md) {
@@ -524,18 +526,6 @@ function markdownToHtml(md) {
     let html = escHtml(md);
     html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-    // Handle source links in the format: [Document Name] — Page [Number] — [DOC_ID:123]
-    html = html.replace(/\[([^\]]+)\] — Page \[(\d+)\] — \[DOC_ID:(\d+)\]/g, (match, docName, pageNum, docId) => {
-        const href = docOpenHref(docId);
-        return `<div class="source-link">[${docName}] — Page [${pageNum}] — <a href="${href}" target="_blank" rel="noopener" class="file-link">Open File</a></div>`;
-    });
-
-    // Handle source links without page numbers: [Document Name] — [DOC_ID:123]
-    html = html.replace(/\[([^\]]+)\] — \[DOC_ID:(\d+)\]/g, (match, docName, docId) => {
-        const href = docOpenHref(docId);
-        return `<div class="source-link">[${docName}] — <a href="${href}" target="_blank" rel="noopener" class="file-link">Open File</a></div>`;
-    });
 
     const lines = html.split('\n');
     const out = [];
@@ -551,6 +541,11 @@ function markdownToHtml(md) {
     }
     if (inList) out.push('</ul>');
     return out.join('');
+}
+
+/** Only known statuses may become a CSS class. */
+function badgeClass(status) {
+    return ['active', 'closed', 'reopened'].includes(status) ? `badge-${status}` : '';
 }
 
 function escHtml(str) {
@@ -582,70 +577,124 @@ async function streamChat(question) {
     isStreaming = true;
     btnSend.disabled = true;
 
+    const caseId = activeCaseId; // the user may switch case while this runs
     const bubble = addStreamingBubble();
-    let fullText = '';
-    let sourcesText = '';
+    let text = '';
+    let sources = [];
+    let readingWarning = '';
+    const notes = []; // { level: 'info' | 'warning', message }
+
+    const render = (streaming) => {
+        bubble.innerHTML = markdownToHtml(text) + (streaming ? '<span class="cursor"></span>' : '');
+        if (readingWarning) bubble.prepend(noteElement({ level: 'warning', message: readingWarning }));
+        notes.forEach(n => bubble.appendChild(noteElement(n)));
+        if (sources.length) bubble.appendChild(sourcesElement(sources, caseId));
+        scrollToBottom();
+    };
+
+    const parser = createChatStreamParser(event => {
+        if (event.type === 'token') text += event.text;
+        else if (event.type === 'sources') sources = event.sources;
+        else if (event.type === 'warning') readingWarning = event.message;
+        else if (event.type === 'notice') notes.push({ level: 'info', message: event.message });
+        else if (event.type === 'incomplete' || event.type === 'error') notes.push({ level: 'warning', message: event.message });
+        render(true);
+    });
 
     try {
         const resp = await fetch(`${API}/chat/query`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question, case_id: activeCaseId, stream: true }),
+            body: JSON.stringify({ question, case_id: caseId, stream: true }),
         });
-
         if (!resp.ok) throw new Error(`Server error ${resp.status}`);
 
         const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            const chunk = decoder.decode(value, { stream: true });
-            for (const line of chunk.split('\n')) {
-                if (line.startsWith('data: ')) {
-                    const token = line.slice(6);
-                    if (token === '[DONE]') break;
-                    if (token.startsWith('[ERROR:')) {
-                        bubble.innerHTML = `<span style="color:var(--danger)">${escHtml(token)}</span>`;
-                        break;
-                    }
-
-                    // Check if this is a special command response (direct file link)
-                    if (token.startsWith('http') && (token.includes('/documents/') || token.includes('show original file'))) {
-                        let href = token.trim();
-                        const m = href.match(/\/documents\/(\d+)\/open/);
-                        if (m && activeCaseId != null && !href.includes('case_id=')) {
-                            href += (href.includes('?') ? '&' : '?') + `case_id=${activeCaseId}`;
-                        }
-                        bubble.innerHTML = `<a href="${escHtml(href)}" target="_blank" rel="noopener" class="file-link">📄 Open File</a>`;
-                        break;
-                    }
-
-                    // Check if this is sources section
-                    if (token.startsWith('\nSources:\n') || token.startsWith('Sources:\n')) {
-                        sourcesText = token;
-                        // Continue collecting sources
-                        continue;
-                    }
-
-                    // Regular token - add to main text
-                    fullText += token;
-                    bubble.innerHTML = markdownToHtml(fullText + sourcesText) + '<span class="cursor"></span>';
-                    scrollToBottom();
-                }
-            }
+            parser.push(value);
         }
-
-        // Final update without cursor
-        bubble.innerHTML = markdownToHtml(fullText + sourcesText);
+        parser.end();
     } catch (err) {
-        bubble.innerHTML = `<span style="color:var(--danger)">⚠️ ${escHtml(err.message)}</span>`;
+        // Keep whatever text already arrived
+        notes.push({ level: 'warning', message: text ? `This answer is incomplete. ${err.message}` : err.message });
     } finally {
+        render(false);
         isStreaming = false;
         btnSend.disabled = false;
-        scrollToBottom();
     }
+}
+
+function noteElement({ level, message }) {
+    const el = document.createElement('div');
+    el.className = `answer-note ${level === 'warning' ? 'answer-note-warning' : ''}`;
+    el.textContent = `${level === 'warning' ? '⚠️' : 'ℹ️'} ${message}`;
+    return el;
+}
+
+/**
+ * Saved warnings about a document or page, or "Never checked". Returns null if there is
+ * nothing to show. The text comes from documents, so it is never used as HTML.
+ */
+function readingWarningsElement(warnings, checked) {
+    if (checked !== false && !(warnings || []).length) return null;
+    const box = document.createElement('div');
+    box.className = 'reading-warnings';
+    if (checked === false) {
+        box.textContent = '⚠️ Never checked';
+        return box;
+    }
+    const listOf = items => {
+        const list = document.createElement('ul');
+        items.forEach(w => {
+            const item = document.createElement('li');
+            item.dir = 'auto';
+            item.textContent = w;
+            list.appendChild(item);
+        });
+        return list;
+    };
+    const title = document.createElement('strong');
+    title.textContent = `⚠️ Check the original (${warnings.length})`;
+    box.append(title, listOf(warnings.slice(0, 3)));
+    if (warnings.length > 3) {
+        const more = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = `Show ${warnings.length - 3} more`;
+        more.append(label, listOf(warnings.slice(3)));
+        box.appendChild(more);
+    }
+    return box;
+}
+
+/** Sources come from the server, not from the AI's own text. */
+function sourcesElement(sources, caseId) {
+    const box = document.createElement('div');
+    box.className = 'answer-sources';
+    const title = document.createElement('div');
+    title.className = 'answer-sources-title';
+    title.textContent = 'Documents given to the AI';
+    box.appendChild(title);
+    sources.forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'source-link';
+        const link = document.createElement('a');
+        link.className = 'file-link';
+        link.href = docOpenHref(s.document_id, caseId);
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = s.filename;
+        row.appendChild(link);
+        const extra = [];
+        if (s.page) extra.push(`page ${s.page}`);
+        if (!s.matched) extra.push('did not match your question');
+        if (extra.length) row.appendChild(document.createTextNode(` (${extra.join(', ')})`));
+        const problems = readingWarningsElement(s.warnings, s.checked);
+        if (problems) row.appendChild(problems);
+        box.appendChild(row);
+    });
+    return box;
 }
 
 // ── File upload ────────────────────────────────────────────────────────────
@@ -658,20 +707,24 @@ async function handleFileUpload(file) {
 
     hideWelcome();
 
+    // Another case may be opened, or this one closed, while the document is read.
+    const caseId = activeCaseId;
     const progressEl = addOcrProgressBubble(file.name);
 
     try {
         await animateStep(progressEl, 0, 'Uploading…');
+        const limit = await fetch(`${API}/upload/limit`).then(r => r.json());
+        if (file.size > limit.max_bytes) throw new Error(limit.message);
         const formData = new FormData();
         formData.append('file', file);
 
         await animateStep(progressEl, 1, 'Running OCR…');
         // Pass case_id as query parameter - file inherits case_id from workspace
-        const resp = await fetch(`${API}/upload?case_id=${activeCaseId}`, { method: 'POST', body: formData });
+        const resp = await fetch(`${API}/upload?case_id=${caseId}`, { method: 'POST', body: formData });
 
         if (!resp.ok) {
-            const err = await resp.json();
-            throw new Error(err.detail || 'Upload failed');
+            const err = await resp.json().catch(() => ({}));
+            throw new Error(typeof err.detail === 'string' ? err.detail : 'Upload failed');
         }
 
         const result = await resp.json();
@@ -687,12 +740,14 @@ async function handleFileUpload(file) {
             `✅ **Document added to case**: \`${result.filename}\`\n` +
             `📄 Case: **${result.case_name}**\n` +
             `📅 Timeline events found: **${result.events_extracted}**\n` +
-            `*Preview:* ${result.ocr_preview}`;
+            (result.ocr_preview ? `*Preview:* ${result.ocr_preview}` : '*Preview:* no text was found');
 
         addSystemMessage(msg);
+        showUploadWarnings(result.filename, result.warnings || []);
 
         // Load updated case info
         await refreshCasesSidebarData();
+        if (activeCaseId !== caseId) return;
 
         // Refresh timeline panel for current case
         await loadTimeline(activeCaseId);
@@ -713,7 +768,7 @@ async function handleFileUpload(file) {
 
         await delay(300);
         addMessage('ai',
-            `I've read **${result.filename}** and added it to case **${result.case_name}**.\n\n` +
+            `**${result.filename}** was added to case **${result.case_name}**.\n\n` +
             `You can ask me:\n` +
             `- What is this case about?\n` +
             `- Who are the parties involved?\n` +
@@ -724,6 +779,24 @@ async function handleFileUpload(file) {
         progressEl.closest('.message').remove();
         addSystemMessage(`❌ Upload failed: **${err.message}**`);
     }
+}
+
+/** Things the lawyer must check. They are also saved and shown in Documents. */
+function showUploadWarnings(filename, warnings) {
+    if (!warnings.length) return;
+    const bubble = addMessage('system', '');
+    const title = document.createElement('strong');
+    title.textContent = `⚠️ Check ${filename} against the original (${warnings.length})`;
+    const list = document.createElement('ul');
+    warnings.forEach(w => {
+        const item = document.createElement('li');
+        item.textContent = w;
+        list.appendChild(item);
+    });
+    const note = document.createElement('p');
+    note.textContent = 'These warnings are saved. You can see them again in Documents.';
+    bubble.className += ' answer-note-warning';
+    bubble.append(title, list, note);
 }
 
 function addOcrProgressBubble(filename) {
@@ -812,7 +885,8 @@ async function refreshDocumentsList(caseId) {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return r.json();
         });
-        renderDocumentsList(data.documents || []);
+        if (activeCaseId !== caseId) return; // another case was opened meanwhile
+        renderDocumentsList(data.documents || [], data.check_sends_pages);
         const title = document.querySelector('.documents-header h3');
         if (title && activeCaseName) title.textContent = `${activeCaseName.toUpperCase()} — DOCUMENTS`;
     } catch (e) {
@@ -821,7 +895,29 @@ async function refreshDocumentsList(caseId) {
     }
 }
 
-function renderDocumentsList(docs) {
+/** Read an older document again, to find and save its warnings. */
+async function checkDocument(doc, sendsPages, button) {
+    if (sendsPages && !confirm(
+        `Checking "${doc.filename}" can send pictures of its pages to the online reading service set up in this app. Continue?`
+    )) return;
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    try {
+        const resp = await fetch(`${API}/documents/${doc.document_id}/check?case_id=${doc.case_id}`, { method: 'POST' });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `Server error ${resp.status}`);
+        showToast(body.warnings.length ? `Checked: ${body.warnings.length} warning(s) found.` : 'Checked: no problems found.');
+        if (activeCaseId !== doc.case_id) return;
+        await refreshDocumentsList(doc.case_id);
+        if (timelinePanel.classList.contains('open')) await loadTimeline(doc.case_id);
+    } catch (e) {
+        showToast(`Not checked: ${e.message}`);
+        button.disabled = false;
+        button.textContent = 'Check now';
+    }
+}
+
+function renderDocumentsList(docs, checkSendsPages) {
     if (!documentsListEl || !documentsEmptyEl) return;
     if (!docs || docs.length === 0) {
         documentsListEl.innerHTML = '';
@@ -848,6 +944,16 @@ function renderDocumentsList(docs) {
         card.querySelector('.doc-btn-preview').addEventListener('click', () => {
             previewDocument(d.filename, d.document_id);
         });
+        const problems = readingWarningsElement(d.warnings, d.checked);
+        if (problems) card.querySelector('.document-card-actions').before(problems);
+        if (!d.checked) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'doc-btn-check';
+            button.textContent = 'Check now';
+            button.addEventListener('click', () => checkDocument(d, checkSendsPages, button));
+            card.querySelector('.document-card-actions').appendChild(button);
+        }
         documentsListEl.appendChild(card);
     });
 }
@@ -1014,11 +1120,13 @@ function renderTimeline(events, caseName) {
         el.innerHTML = `
       <div class="timeline-dot"></div>
       <div class="timeline-content">
-        <div class="timeline-date">${ev.event_date || 'Date unknown'}</div>
+        <div class="timeline-date">${escHtml(ev.event_date || 'Date unknown')}</div>
         <div class="timeline-desc">${escHtml(ev.event_desc)}</div>
         ${ev.source_file ? `<div class="timeline-source">${escHtml(ev.source_file)}</div>` : ''}
       </div>
     `;
+        const problems = readingWarningsElement(ev.warnings, ev.checked);
+        if (problems) el.querySelector('.timeline-content').appendChild(problems);
         timelineEvts.appendChild(el);
     });
 }

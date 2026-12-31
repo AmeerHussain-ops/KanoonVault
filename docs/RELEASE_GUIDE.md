@@ -87,7 +87,7 @@ Release includes complete Windows packaging with:
 - One-click installer (no Python required)
 - First-launch setup wizard
 - Secure API key management
-- Local-first architecture (data on your machine)
+- Files stored on your PC (AI features send some text to outside services)
 
 Download: KanoonVault-Setup.exe (~500-700 MB)"
 
@@ -182,7 +182,7 @@ $checksum = (Get-Content "installer-output\CHECKSUM.txt" | Select-String "^[a-f0
 $releaseNotes = @"
 # KanoonVault Windows v$Version
 
-One-click Windows installation for KanoonVault - manage legal cases with local-first architecture.
+One-click Windows installation for KanoonVault - manage legal cases.
 
 ## Download
 
@@ -196,7 +196,7 @@ One-click Windows installation for KanoonVault - manage legal cases with local-f
 - ✅ Full OCR capabilities (PaddleOCR, PyMuPDF, Tesseract)
 - ✅ Semantic search with ChromaDB vector DB
 - ✅ Secure API key management (Windows Credential Manager)
-- ✅ Local-first architecture (your data stays on your machine)
+- ✅ Files stored on your PC (AI features send some text to outside services)
 - ✅ First-launch setup wizard
 
 ## Quick Installation
@@ -224,7 +224,7 @@ On first run:
 3. **API Key Setup** - Enter OpenRouter API key for AI features (optional)
 4. **Dashboard** - Ready to upload and manage documents
 
-Your files are stored locally on your machine - never uploaded to cloud.
+Stored on your PC, not encrypted. AI features send some text to outside services (see the README).
 
 ## Features
 
@@ -233,15 +233,15 @@ Your files are stored locally on your machine - never uploaded to cloud.
 - **OCR** - Extract text from scanned documents
 - **Full-Text Search** - Instant search across all documents
 - **Vector Search** - Semantic search with AI (requires API key)
-- **Local Storage** - All data on your machine, encrypted
+- **Local Storage** - Files and database on your machine, not encrypted
 - **Secure Credentials** - API keys stored in Windows Credential Manager
 
 ## Data Privacy
 
-✅ Your legal documents **stay on YOUR computer**
+⚠️ Files are stored on your computer, but AI features send some text to outside services
 ✅ Local database (SQLite3) - no cloud sync
 ✅ Vector embeddings (ChromaDB) - local only
-✅ No telemetry or usage tracking
+⚠️ KanoonVault collects no usage data, but the ChromaDB library may send its own
 ✅ Source code open for review
 
 Optional API calls:
@@ -335,7 +335,7 @@ Use this template for your GitHub Release:
 ```markdown
 # KanoonVault Windows v1.0.0
 
-One-click Windows installation for KanoonVault - manage legal cases with local-first architecture.
+One-click Windows installation for KanoonVault - manage legal cases.
 
 ## Download
 
@@ -349,7 +349,7 @@ One-click Windows installation for KanoonVault - manage legal cases with local-f
 ✨ **Windows Installer** - Complete one-click installation
 ✨ **First-Launch Wizard** - Setup storage location and API key
 ✨ **Secure Credentials** - API keys stored in Windows Credential Manager
-✨ **Local-First** - All your data stays on your machine
+✨ **Local storage** - Files stay on your PC; AI features send some text out
 ✨ **No Python Required** - Everything bundled
 ✨ **OCR Included** - Complete document processing
 
@@ -373,7 +373,6 @@ One-click Windows installation for KanoonVault - manage legal cases with local-f
 - 📁 Document upload & storage
 - 🔍 Full-text search
 - 🧠 AI analysis (optional with API key)
-- 🔒 Local encryption
 - 🚀 One-click installation
 
 ## Documentation
