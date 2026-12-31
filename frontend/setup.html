@@ -239,10 +239,16 @@
             position: relative;
         }
 
+        .key-input-group input {
+            padding-right: 50px; /* keeps a long key out from under the eye button */
+        }
+
         .toggle-key {
             position: absolute;
             right: 12px;
-            top: 38px;
+            top: 0;
+            bottom: 0;
+            margin: auto 0;
             background: none;
             border: none;
             color: #999;
@@ -281,17 +287,6 @@
                     <span class="input-hint">Needed for chat. Your question and related document text are sent to OpenRouter.</span>
                 </div>
 
-                <div class="form-group" style="margin-top: 15px;">
-                    <label for="roboflowKey">Roboflow API Key (GLM-OCR Vision)</label>
-                    <div class="key-input-group">
-                        <input type="password" id="roboflowKey" placeholder="Your Roboflow key (optional)"
-                            autocomplete="off">
-                        <button type="button" class="toggle-key" id="toggleRoboflowKey"
-                            title="Show/hide key">👁️</button>
-                    </div>
-                    <span class="input-hint">Saved but not used yet. To turn on vision OCR, see the README.</span>
-                </div>
-
                 <div id="statusMessage" class="status-message"></div>
 
                 <div class="button-group">
@@ -304,9 +299,8 @@
                 </div>
 
                 <div class="help-text">
-                    <strong>Need API keys?</strong><br>
-                    • OpenRouter Key: <a href="https://openrouter.ai" target="_blank">openrouter.ai</a><br>
-                    • Roboflow Key: <a href="https://roboflow.com" target="_blank">roboflow.com</a>
+                    <strong>Need an API key?</strong><br>
+                    Get one at <a href="https://openrouter.ai" target="_blank">openrouter.ai</a>
                 </div>
             </form>
         </div>
@@ -319,9 +313,6 @@
         const statusMessage = document.getElementById('statusMessage');
         const toggleKeyBtn = document.getElementById('toggleKey');
 
-        const roboflowKeyInput = document.getElementById('roboflowKey');
-        const toggleRoboflowKeyBtn = document.getElementById('toggleRoboflowKey');
-
         let testPassed = false;
 
         // Toggle API key visibility
@@ -331,15 +322,6 @@
             apiKeyInput.type = isPassword ? 'text' : 'password';
             toggleKeyBtn.textContent = isPassword ? '🙈' : '👁️';
         });
-
-        if (toggleRoboflowKeyBtn) {
-            toggleRoboflowKeyBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                const isPassword = roboflowKeyInput.type === 'password';
-                roboflowKeyInput.type = isPassword ? 'text' : 'password';
-                toggleRoboflowKeyBtn.textContent = isPassword ? '🙈' : '👁️';
-            });
-        }
 
         // Reset test status when user changes the input
         apiKeyInput.addEventListener('input', () => {
@@ -389,22 +371,16 @@
             }
 
             const apiKey = apiKeyInput.value.trim();
-            const roboflowKey = roboflowKeyInput ? roboflowKeyInput.value.trim() : '';
             continueBtn.disabled = true;
-            showStatus('Saving API key(s)...', 'loading');
+            showStatus('Saving API key...', 'loading');
 
             try {
                 const response = await postKey('/api/setup/save-api-key', { api_key: apiKey, key_type: 'OPENROUTER' });
                 if (!response.ok) throw new Error(await problemText(response));
                 const data = await response.json();
 
-                if (roboflowKey) {
-                    const second = await postKey('/api/setup/save-api-key', { api_key: roboflowKey, key_type: 'ROBOFLOW' });
-                    if (!second.ok) throw new Error('Roboflow key: ' + await problemText(second));
-                }
-
                 if (data.ok) {
-                    showStatus('✅ API key(s) saved!\nRedirecting to KanoonVault...', 'success');
+                    showStatus('✅ API key saved!\nRedirecting to KanoonVault...', 'success');
                     // Redirect to main app
                     setTimeout(() => {
                         window.location.href = '/';
